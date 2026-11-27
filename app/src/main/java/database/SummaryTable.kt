@@ -155,7 +155,7 @@ fun SummaryTable(viewModel: MealViewModel) {
             }
 
             isDateInRange && isNameMatch && isItemMatch && isTypeMatch
-        }
+        }.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
     }
 
     // --- Computed Total Amount for Filtered Rows ---

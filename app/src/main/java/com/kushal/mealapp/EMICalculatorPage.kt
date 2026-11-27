@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Card
+import androidx.compose.material.Checkbox
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
@@ -82,7 +83,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.pow
 
 // --- Models ---
@@ -109,6 +112,14 @@ data class AgeResultData(
     val totalMonths: Int,
     val totalWeeks: Int,
     val totalDays: Int
+)
+
+data class DateOffsetResultData(
+    val formattedDate: String,
+    val dateStr: String,
+    val daysOffset: Int,
+    val direction: String,
+    val baseDateStr: String
 )
 
 data class WeatherData(
@@ -436,13 +447,15 @@ fun EMICalculatorContent() {
     }
 }
 
-// --- Tab 2: Age Calculator Screen ---
+// --- Tab 2: Age & Date Calculator Screen ---
 @Composable
 fun AgeCalculatorContent() {
     val currentCal = Calendar.getInstance()
     val currentYear = currentCal.get(Calendar.YEAR)
     val currentMonth = currentCal.get(Calendar.MONTH) + 1
     val currentDay = currentCal.get(Calendar.DAY_OF_MONTH)
+
+    var ageCalcMode by remember { mutableStateOf("AGE") } // "AGE" or "DATE_OFFSET"
 
     var birthDay by remember { mutableStateOf(currentDay.toString()) }
     var birthMonth by remember { mutableStateOf(getMonthName(currentMonth)) }
@@ -452,219 +465,576 @@ fun AgeCalculatorContent() {
     var targetMonth by remember { mutableStateOf(getMonthName(currentMonth)) }
     var targetYear by remember { mutableStateOf(currentYear.toString()) }
 
+    var daysOffsetInput by remember { mutableStateOf("90") }
+    var isAddDays by remember { mutableStateOf(true) } // true = Add Days (Future / Retirement), false = Subtract Days (Past Date)
+
     var activePicker by remember { mutableStateOf<String?>(null) }
+    var includeBothDays by remember { mutableStateOf(true) }
     var ageResult by remember { mutableStateOf<AgeResultData?>(null) }
+    var dateOffsetResult by remember { mutableStateOf<DateOffsetResultData?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = activePicker != null) {
         activePicker = null
     }
 
-    val daysList = (1..31).map { it.toString() }
     val monthsList = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+    // Dynamic max days based on selected Month and Year
+    val maxBirthDays = remember(birthMonth, birthYear) {
+        getMaxDaysInMonth(birthMonth, birthYear)
+    }
+    val birthDaysList = remember(maxBirthDays) {
+        (1..maxBirthDays).map { it.toString() }
+    }
+
+    val maxTargetDays = remember(targetMonth, targetYear) {
+        getMaxDaysInMonth(targetMonth, targetYear)
+    }
+    val targetDaysList = remember(maxTargetDays) {
+        (1..maxTargetDays).map { it.toString() }
+    }
+
+    // Auto-adjust selected day if it exceeds the maximum days in the newly selected month/year
+    LaunchedEffect(maxBirthDays) {
+        val currentDayInt = birthDay.toIntOrNull() ?: 1
+        if (currentDayInt > maxBirthDays) {
+            birthDay = maxBirthDays.toString()
+        }
+    }
+
+    LaunchedEffect(maxTargetDays) {
+        val currentDayInt = targetDay.toIntOrNull() ?: 1
+        if (currentDayInt > maxTargetDays) {
+            targetDay = maxTargetDays.toString()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Mode Switcher Pill Card
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
-                elevation = 4.dp,
+                shape = RoundedCornerShape(16.dp),
                 backgroundColor = Color.White,
+                elevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text("Age Calculator", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D47A1))
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text("Date of Birth", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1565C0))
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            SelectDropdown(label = "Day", selected = birthDay, options = daysList) { birthDay = it }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(modifier = Modifier.weight(1.4f)) {
-                            SelectDropdown(label = "Month", selected = birthMonth, options = monthsList) { birthMonth = it }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        OutlinedTextField(
-                            value = birthYear,
-                            onValueChange = { birthYear = it },
-                            label = { Text("Year") },
-                            modifier = Modifier.weight(1.1f),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        IconButton(
-                            onClick = { activePicker = "birth" },
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    val modes = listOf("AGE" to "🎂 Calculate Age", "DATE_OFFSET" to "📅 Add / Subtract Days")
+                    modes.forEach { (modeKey, modeTitle) ->
+                        val isSelected = ageCalcMode == modeKey
+                        Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFE3F2FD))
+                                .weight(1f)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) Color(0xFF1565C0) else Color.Transparent)
+                                .clickable {
+                                    ageCalcMode = modeKey
+                                    errorMessage = null
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.DateRange, contentDescription = "Open Calendar", tint = Color(0xFF1565C0))
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text("Calculate Age As Of", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1565C0))
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            SelectDropdown(label = "Day", selected = targetDay, options = daysList) { targetDay = it }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(modifier = Modifier.weight(1.4f)) {
-                            SelectDropdown(label = "Month", selected = targetMonth, options = monthsList) { targetMonth = it }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        OutlinedTextField(
-                            value = targetYear,
-                            onValueChange = { targetYear = it },
-                            label = { Text("Year") },
-                            modifier = Modifier.weight(1.1f),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        IconButton(
-                            onClick = { activePicker = "target" },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFE3F2FD))
-                        ) {
-                            Icon(Icons.Default.DateRange, contentDescription = "Open Calendar", tint = Color(0xFF1565C0))
-                        }
-                    }
-
-                    if (activePicker != null) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        val isBirth = activePicker == "birth"
-                        val selYear = (if (isBirth) birthYear else targetYear).toIntOrNull() ?: currentYear
-                        val selMonth = getMonthIndex(if (isBirth) birthMonth else targetMonth) - 1
-                        val selDay = (if (isBirth) birthDay else targetDay).toIntOrNull() ?: currentDay
-
-                        Card(
-                            backgroundColor = Color(0xFFF8FAFC),
-                            shape = RoundedCornerShape(12.dp),
-                            elevation = 1.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (isBirth) "Select Birth Date" else "Select Target Date",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0D47A1)
-                                    )
-                                    TextButton(onClick = { activePicker = null }) {
-                                        Text("Close", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(4.dp))
-                                FormStyleCascadingCalendar(
-                                    year = selYear,
-                                    month = selMonth,
-                                    selectedDay = selDay,
-                                    onDateSelected = { y: Int, m: Int, d: Int ->
-                                        if (isBirth) {
-                                            birthYear = y.toString()
-                                            birthMonth = getMonthName(m + 1)
-                                            birthDay = d.toString()
-                                        } else {
-                                            targetYear = y.toString()
-                                            targetMonth = getMonthName(m + 1)
-                                            targetDay = d.toString()
-                                        }
-                                        activePicker = null
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Button(
-                        onClick = {
-                            val computed = computeAge(
-                                birthDay.toIntOrNull() ?: 1,
-                                getMonthIndex(birthMonth),
-                                birthYear.toIntOrNull() ?: 2000,
-                                targetDay.toIntOrNull() ?: currentDay,
-                                getMonthIndex(targetMonth),
-                                targetYear.toIntOrNull() ?: currentYear
+                            Text(
+                                text = modeTitle,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = if (isSelected) Color.White else Color(0xFF0D47A1)
                             )
-                            if (computed != null) {
-                                ageResult = computed
-                                errorMessage = null
-                            } else {
-                                errorMessage = "Invalid date selection or birth date is after target date."
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1565C0))
-                    ) {
-                        Text("Calculate Age", fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-
-                    if (errorMessage != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage!!, color = MaterialTheme.colors.error, fontSize = 13.sp)
+                        }
                     }
                 }
             }
         }
 
-        ageResult?.let { result ->
+        if (ageCalcMode == "AGE") {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    elevation = 6.dp,
-                    backgroundColor = Color(0xFF0D47A1)
+                    elevation = 4.dp,
+                    backgroundColor = Color.White,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
-                        Text("Exact Age Breakdown", color = Color(0xFF90CAF9), fontSize = 13.sp)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${result.years} Years, ${result.months} Months, ${result.days} Days",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                        Text("Age & Date Difference", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D47A1))
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text("Date of Birth / Start Date", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1565C0))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SelectDropdown(label = "Day", selected = birthDay, options = birthDaysList) { birthDay = it }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(modifier = Modifier.weight(1.4f)) {
+                                SelectDropdown(label = "Month", selected = birthMonth, options = monthsList) { birthMonth = it }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            OutlinedTextField(
+                                value = birthYear,
+                                onValueChange = { birthYear = it },
+                                label = { Text("Year") },
+                                modifier = Modifier.weight(1.1f),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { activePicker = "birth" },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE3F2FD))
+                            ) {
+                                Icon(Icons.Default.DateRange, contentDescription = "Open Calendar", tint = Color(0xFF1565C0))
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text("Calculate Age As Of / Target Date", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1565C0))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SelectDropdown(label = "Day", selected = targetDay, options = targetDaysList) { targetDay = it }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(modifier = Modifier.weight(1.4f)) {
+                                SelectDropdown(label = "Month", selected = targetMonth, options = monthsList) { targetMonth = it }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            OutlinedTextField(
+                                value = targetYear,
+                                onValueChange = { targetYear = it },
+                                label = { Text("Year") },
+                                modifier = Modifier.weight(1.1f),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { activePicker = "target" },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE3F2FD))
+                            ) {
+                                Icon(Icons.Default.DateRange, contentDescription = "Open Calendar", tint = Color(0xFF1565C0))
+                            }
+                        }
+
+                        if (activePicker != null) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            val isBirth = activePicker == "birth"
+                            val selYear = (if (isBirth) birthYear else targetYear).toIntOrNull() ?: currentYear
+                            val selMonth = getMonthIndex(if (isBirth) birthMonth else targetMonth) - 1
+                            val selDay = (if (isBirth) birthDay else targetDay).toIntOrNull() ?: currentDay
+
+                            Card(
+                                backgroundColor = Color(0xFFF8FAFC),
+                                shape = RoundedCornerShape(12.dp),
+                                elevation = 1.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isBirth) "Select Birth Date" else "Select Target Date",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0D47A1)
+                                        )
+                                        TextButton(onClick = { activePicker = null }) {
+                                            Text("Close", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    FormStyleCascadingCalendar(
+                                        year = selYear,
+                                        month = selMonth,
+                                        selectedDay = selDay,
+                                        onDateSelected = { y: Int, m: Int, d: Int ->
+                                            if (isBirth) {
+                                                birthYear = y.toString()
+                                                birthMonth = getMonthName(m + 1)
+                                                birthDay = d.toString()
+                                            } else {
+                                                targetYear = y.toString()
+                                                targetMonth = getMonthName(m + 1)
+                                                targetDay = d.toString()
+                                            }
+                                            activePicker = null
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { includeBothDays = !includeBothDays }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = includeBothDays,
+                                onCheckedChange = { includeBothDays = it }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column {
+                                Text(
+                                    text = "Include both start & end dates in day count",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF0D47A1)
+                                )
+                                Text(
+                                    text = "If checked, same date counts as 1 day (both days inclusive)",
+                                    fontSize = 11.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Button(
+                            onClick = {
+                                val computed = computeAge(
+                                    birthDay.toIntOrNull() ?: 1,
+                                    getMonthIndex(birthMonth),
+                                    birthYear.toIntOrNull() ?: 2000,
+                                    targetDay.toIntOrNull() ?: currentDay,
+                                    getMonthIndex(targetMonth),
+                                    targetYear.toIntOrNull() ?: currentYear,
+                                    includeBothDays = includeBothDays
+                                )
+                                if (computed != null) {
+                                    ageResult = computed
+                                    errorMessage = null
+                                } else {
+                                    errorMessage = "Invalid date selection or birth date is after target date."
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1565C0))
+                        ) {
+                            Text("Calculate Age", fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+
+                        if (errorMessage != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(errorMessage!!, color = MaterialTheme.colors.error, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+
+            ageResult?.let { result ->
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        elevation = 6.dp,
+                        backgroundColor = Color(0xFF0D47A1)
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text("Exact Age Breakdown", color = Color(0xFF90CAF9), fontSize = 13.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "${result.years} Years, ${result.months} Months, ${result.days} Days",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Divider(color = Color.White.copy(alpha = 0.2f))
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            MetricRow("Total Months", "${result.totalMonths} months")
+                            MetricRow("Total Weeks", "${result.totalWeeks} weeks")
+                            MetricRow("Total Days", "${result.totalDays} days")
+                        }
+                    }
+                }
+            }
+        } else {
+            // DATE OFFSET MODE (Add or Subtract Days)
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = 4.dp,
+                    backgroundColor = Color.White,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text("Add / Subtract Days Calculator", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D47A1))
+                        Text("Calculate expected future (retirement) date or past date by days", fontSize = 12.sp, color = Color.Gray)
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Base Date Selection
+                        Text("Base Date (Start Date)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1565C0))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SelectDropdown(label = "Day", selected = birthDay, options = birthDaysList) { birthDay = it }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(modifier = Modifier.weight(1.4f)) {
+                                SelectDropdown(label = "Month", selected = birthMonth, options = monthsList) { birthMonth = it }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            OutlinedTextField(
+                                value = birthYear,
+                                onValueChange = { birthYear = it },
+                                label = { Text("Year") },
+                                modifier = Modifier.weight(1.1f),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { activePicker = "birth" },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE3F2FD))
+                            ) {
+                                Icon(Icons.Default.DateRange, contentDescription = "Open Calendar", tint = Color(0xFF1565C0))
+                            }
+                        }
+
+                        if (activePicker != null) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            val selYear = birthYear.toIntOrNull() ?: currentYear
+                            val selMonth = getMonthIndex(birthMonth) - 1
+                            val selDay = birthDay.toIntOrNull() ?: currentDay
+
+                            Card(
+                                backgroundColor = Color(0xFFF8FAFC),
+                                shape = RoundedCornerShape(12.dp),
+                                elevation = 1.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Select Base Date",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0D47A1)
+                                        )
+                                        TextButton(onClick = { activePicker = null }) {
+                                            Text("Close", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    FormStyleCascadingCalendar(
+                                        year = selYear,
+                                        month = selMonth,
+                                        selectedDay = selDay,
+                                        onDateSelected = { y: Int, m: Int, d: Int ->
+                                            birthYear = y.toString()
+                                            birthMonth = getMonthName(m + 1)
+                                            birthDay = d.toString()
+                                            activePicker = null
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Calculation Direction
+                        Text("Calculation Mode", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1565C0))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { isAddDays = true },
+                                modifier = Modifier.weight(1f).height(42.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    backgroundColor = if (isAddDays) Color(0xFF2E7D32) else Color(0xFFE8F5E9)
+                                )
+                            ) {
+                                Text(
+                                    text = "➕ Add Days (Future / Retirement)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isAddDays) Color.White else Color(0xFF2E7D32)
+                                )
+                            }
+
+                            Button(
+                                onClick = { isAddDays = false },
+                                modifier = Modifier.weight(1f).height(42.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    backgroundColor = if (!isAddDays) Color(0xFFD32F2F) else Color(0xFFFFEBEE)
+                                )
+                            ) {
+                                Text(
+                                    text = "➖ Subtract Days (Past Date)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!isAddDays) Color.White else Color(0xFFD32F2F)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Days Input Field
+                        OutlinedTextField(
+                            value = daysOffsetInput,
+                            onValueChange = { daysOffsetInput = it },
+                            label = { Text("Number of Days (e.g. 90, 37, 365)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Divider(color = Color.White.copy(alpha = 0.2f))
+
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        MetricRow("Total Months", "${result.totalMonths} months")
-                        MetricRow("Total Weeks", "${result.totalWeeks} weeks")
-                        MetricRow("Total Days", "${result.totalDays} days")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { includeBothDays = !includeBothDays }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = includeBothDays,
+                                onCheckedChange = { includeBothDays = it }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column {
+                                Text(
+                                    text = "Include both start & end dates in count",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF0D47A1)
+                                )
+                                Text(
+                                    text = "e.g. 30 Nov - 90 days = 2 Sep (Sep 2..30: 29 + Oct: 31 + Nov: 30 = 90 days)",
+                                    fontSize = 11.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Button(
+                            onClick = {
+                                val parsedDays = daysOffsetInput.toIntOrNull() ?: 0
+                                val computed = computeDateOffset(
+                                    birthDay.toIntOrNull() ?: 1,
+                                    getMonthIndex(birthMonth),
+                                    birthYear.toIntOrNull() ?: currentYear,
+                                    parsedDays,
+                                    isAdd = isAddDays,
+                                    includeBothDays = includeBothDays
+                                )
+                                if (computed != null) {
+                                    dateOffsetResult = computed
+                                    errorMessage = null
+                                } else {
+                                    errorMessage = "Please enter a valid number of days."
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1565C0))
+                        ) {
+                            Text(
+                                text = if (isAddDays) "Calculate Future / Retirement Date" else "Calculate Date Back",
+                                fontSize = 15.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (errorMessage != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(errorMessage!!, color = MaterialTheme.colors.error, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+
+            dateOffsetResult?.let { res ->
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        elevation = 6.dp,
+                        backgroundColor = if (isAddDays) Color(0xFF1B5E20) else Color(0xFFB71C1C)
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(res.direction, color = Color(0xFFA5D6A7), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = res.formattedDate,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Divider(color = Color.White.copy(alpha = 0.2f))
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            MetricRow("Base Date", res.baseDateStr)
+                            MetricRow("Days Offset", "${res.daysOffset} days")
+                            MetricRow("Calculated Date (ISO)", res.dateStr)
+                        }
                     }
                 }
             }
@@ -1293,10 +1663,31 @@ fun getMonthName(monthNumber: Int): String {
     return months.getOrElse(monthNumber - 1) { "January" }
 }
 
-fun computeAge(bDay: Int, bMonth: Int, bYear: Int, tDay: Int, tMonth: Int, tYear: Int): AgeResultData? {
+fun getMaxDaysInMonth(monthName: String, yearStr: String): Int {
+    val monthIndex = getMonthIndex(monthName) - 1
+    val year = yearStr.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
+    val cal = Calendar.getInstance().apply {
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, monthIndex)
+        set(Calendar.DAY_OF_MONTH, 1)
+    }
+    return cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+}
+
+fun computeAge(
+    bDay: Int, bMonth: Int, bYear: Int,
+    tDay: Int, tMonth: Int, tYear: Int,
+    includeBothDays: Boolean = true
+): AgeResultData? {
     try {
-        val birthCal = Calendar.getInstance().apply { set(bYear, bMonth - 1, bDay) }
-        val targetCal = Calendar.getInstance().apply { set(tYear, tMonth - 1, tDay) }
+        val birthCal = Calendar.getInstance().apply {
+            set(bYear, bMonth - 1, bDay, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val targetCal = Calendar.getInstance().apply {
+            set(tYear, tMonth - 1, tDay, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
 
         if (birthCal.after(targetCal)) return null
 
@@ -1316,13 +1707,64 @@ fun computeAge(bDay: Int, bMonth: Int, bYear: Int, tDay: Int, tMonth: Int, tYear
         }
 
         val diffInMillis = targetCal.timeInMillis - birthCal.timeInMillis
-        val totalDays = (diffInMillis / (1000L * 60L * 60L * 24L)).toInt()
+        val baseTotalDays = (diffInMillis / (1000L * 60L * 60L * 24L)).toInt()
+
+        val totalDays = if (includeBothDays) baseTotalDays + 1 else baseTotalDays
+        val displayDays = if (includeBothDays && (years == 0 && months == 0)) days + 1 else days
         val totalWeeks = totalDays / 7
         val totalMonths = (years * 12) + months
 
-        return AgeResultData(years, months, days, totalMonths, totalWeeks, totalDays)
+        return AgeResultData(years, months, displayDays, totalMonths, totalWeeks, totalDays)
     } catch (e: Exception) {
         return null
+    }
+}
+
+fun computeDateOffset(
+    day: Int, month: Int, year: Int,
+    daysOffset: Int,
+    isAdd: Boolean,
+    includeBothDays: Boolean = true
+): DateOffsetResultData? {
+    return try {
+        if (daysOffset <= 0) return null
+
+        val cal = Calendar.getInstance().apply {
+            set(year, month - 1, day, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val baseFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale.US)
+        val baseDateStr = baseFormat.format(cal.time)
+
+        // For inclusive day calculation:
+        // Spanning N days inclusive means stepping (N - 1) days from the base date
+        val actualShift = if (includeBothDays && daysOffset > 0) daysOffset - 1 else daysOffset
+
+        if (isAdd) {
+            cal.add(Calendar.DAY_OF_YEAR, actualShift)
+        } else {
+            cal.add(Calendar.DAY_OF_YEAR, -actualShift)
+        }
+
+        val fullFormat = SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.US)
+        val shortFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+        val modeLabel = if (includeBothDays) "Inclusive Count" else "Exact Step Count"
+        val directionStr = if (isAdd) {
+            "Future / Retirement Date ($daysOffset Days, $modeLabel)"
+        } else {
+            "Past Date Back ($daysOffset Days, $modeLabel)"
+        }
+
+        DateOffsetResultData(
+            formattedDate = fullFormat.format(cal.time),
+            dateStr = shortFormat.format(cal.time),
+            daysOffset = daysOffset,
+            direction = directionStr,
+            baseDateStr = baseDateStr
+        )
+    } catch (e: Exception) {
+        null
     }
 }
 
