@@ -209,18 +209,6 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
 
-                // 5c. Smart Notes
-                NavigationDrawerItem(
-                    label = { Text("Smart Notes", fontWeight = FontWeight.SemiBold) },
-                    icon = { Icon(Icons.Outlined.Description, contentDescription = null, tint = Color(0xFFE91E63)) },
-                    selected = false,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        navController.navigate("smart_note")
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-                )
-
                 // 6. Pie Chart
                 NavigationDrawerItem(
                     label = { Text("Expense Pie Chart", fontWeight = FontWeight.SemiBold) },
@@ -466,15 +454,6 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     }
                     item {
                         ProfessionalMenuItem(
-                            title = "Smart Notes",
-                            icon = Icons.Outlined.Description,
-                            badgeColor = Color(0xFFE91E63),
-                            bgColor = Color(0xFFFCE4EC),
-                            onClick = { navController.navigate("smart_note") }
-                        )
-                    }
-                    item {
-                        ProfessionalMenuItem(
                             title = "Pie Chart",
                             icon = Icons.Outlined.InsertChart,
                             badgeColor = Color(0xFFD81B60),
@@ -489,18 +468,6 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                             badgeColor = Color(0xFF0288D1),
                             bgColor = Color(0xFFE1F5FE),
                             onClick = { navController.navigate("listwise") }
-                        )
-                    }
-                    item {
-                        ProfessionalMenuItem(
-                            title = "Loan Account",
-                            icon = Icons.Outlined.Payments,
-                            badgeColor = Color(0xFF8E24AA),
-                            bgColor = Color(0xFFF3E5F5),
-                            onClick = {
-                                val intent = Intent(context, com.kushal.mealapp.LoanActivity::class.java)
-                                context.startActivity(intent)
-                            }
                         )
                     }
                 }

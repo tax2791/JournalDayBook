@@ -25,13 +25,15 @@ class MealActivity : ComponentActivity() {
             MealViewModelFactory(mealDao)
         }
 
+        val initialRoute = intent.getStringExtra("route") ?: "meal_page"
+
         setContent {
             val navController = rememberNavController()
 
             Box(modifier = Modifier.fillMaxSize()) {
                 NavHost(
                     navController = navController,
-                    startDestination = "meal_page"
+                    startDestination = initialRoute
                 ) {
                     composable("meal_page") {
                         MealScreen(viewModel = mealViewModel, navController = navController)
@@ -59,7 +61,10 @@ class MealActivity : ComponentActivity() {
                     }
 
                     composable("summary_table1") {
-                        SummaryTable(viewModel = mealViewModel)
+                        SummaryTable(
+                            viewModel = mealViewModel,
+                            onNavigateToAddExp = { navController.navigate("meal_form") }
+                        )
                     }
 
                     composable("chart") {

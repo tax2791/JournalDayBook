@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +48,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -55,6 +57,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -92,7 +95,10 @@ private const val ALL_OPTION = "All"
 @RequiresApi(Build.VERSION_CODES.O)
 @SuppressLint("DefaultLocale")
 @Composable
-fun SummaryTable(viewModel: MealViewModel) {
+fun SummaryTable(
+    viewModel: MealViewModel,
+    onNavigateToAddExp: () -> Unit = {}
+) {
     val allMeals by viewModel.allMeals1.observeAsState(emptyList())
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
 
@@ -111,10 +117,10 @@ fun SummaryTable(viewModel: MealViewModel) {
     var toDate by remember { mutableStateOf(defaultToDateStr) }
     var selectedNames by remember { mutableStateOf(setOf(ALL_OPTION)) } // Multi-select Name filter
     var selectedItems by remember { mutableStateOf(setOf(ALL_OPTION)) } // Multi-select Item filter
-    var selectedType by remember { mutableStateOf("All") } // Transaction type filter (All, Expenditure, Receipt/Transfer In, Transfer Out)
+    var selectedTypes by remember { mutableStateOf(setOf("Expenditure")) } // Multi-select Type filter (defaults to Expenditure)
 
     val transactionTypeOptions = remember {
-        listOf("All", "Expenditure", "Receipt/Transfer In", "Transfer Out")
+        listOf("All", "Expenditure", "Receipt", "Transfer In", "Transfer Out")
     }
 
     // Dialog states for Date Pickers
@@ -137,25 +143,66 @@ fun SummaryTable(viewModel: MealViewModel) {
     }
 
     // --- Filter Logic ---
-    val filteredMeals = remember(allMeals, fromDate, toDate, selectedNames, selectedItems, selectedType) {
+    val filteredMeals = remember(allMeals, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
         allMeals.filter { meal ->
             val mealDate = formatDate(meal.date)
 
             val isDateInRange = (fromDate.isEmpty() || mealDate >= fromDate) &&
                     (toDate.isEmpty() || mealDate <= toDate)
 
-            val isNameMatch = selectedNames.isEmpty() || ALL_OPTION in selectedNames || meal.name in selectedNames
-            val isItemMatch = selectedItems.isEmpty() || ALL_OPTION in selectedItems || meal.item in selectedItems
+            val isNameMatch = when {
+                selectedNames.isEmpty() -> false
+                ALL_OPTION in selectedNames -> true
+                else -> meal.name in selectedNames
+            }
 
-            val isTypeMatch = when (selectedType) {
-                "Expenditure" -> !meal.item.startsWith("Receipt") && meal.item !in listOf("Deposit", "Transfer In", "Transfer Out")
-                "Receipt/Transfer In", "Transfer In / Receipt" -> meal.item.startsWith("Receipt") || meal.item in listOf("Deposit", "Transfer In")
-                "Transfer Out" -> meal.item == "Transfer Out" || meal.price < 0
-                else -> true
+            val isItemMatch = when {
+                selectedItems.isEmpty() -> false
+                ALL_OPTION in selectedItems -> true
+                else -> meal.item in selectedItems
+            }
+
+            val isTypeMatch = when {
+                selectedTypes.isEmpty() -> false
+                ALL_OPTION in selectedTypes -> true // "All" selected shows ALL transactions including Receipts
+                else -> {
+                    var match = false
+                    if ("Expenditure" in selectedTypes) {
+                        val isExp = !meal.item.startsWith("Receipt", ignoreCase = true) &&
+                                !meal.item.equals("Deposit", ignoreCase = true) &&
+                                !meal.item.equals("Transfer In", ignoreCase = true) &&
+                                !meal.item.equals("Transfer Out", ignoreCase = true)
+                        if (isExp) match = true
+                    }
+                    if ("Receipt" in selectedTypes) {
+                        val isRec = meal.item.startsWith("Receipt", ignoreCase = true) ||
+                                meal.item.equals("Deposit", ignoreCase = true)
+                        if (isRec) match = true
+                    }
+                    if ("Transfer In" in selectedTypes) {
+                        val isTransIn = meal.item.equals("Transfer In", ignoreCase = true)
+                        if (isTransIn) match = true
+                    }
+                    if ("Transfer Out" in selectedTypes) {
+                        val isTransOut = meal.item.equals("Transfer Out", ignoreCase = true) || meal.price < 0
+                        if (isTransOut) match = true
+                    }
+                    match
+                }
             }
 
             isDateInRange && isNameMatch && isItemMatch && isTypeMatch
         }.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
+    }
+
+    // List state & auto-scroll to focus on last 5 transactions by default
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(filteredMeals.size) {
+        if (filteredMeals.isNotEmpty()) {
+            val targetIndex = (filteredMeals.size - 5).coerceAtLeast(0)
+            listState.scrollToItem(targetIndex)
+        }
     }
 
     // --- Computed Total Amount for Filtered Rows ---
@@ -206,7 +253,7 @@ fun SummaryTable(viewModel: MealViewModel) {
                     fontWeight = FontWeight.Bold
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     // Calculator Button
                     IconButton(
                         onClick = { com.kushal.mealapp.FloatingCalculatorState.show() }
@@ -236,8 +283,8 @@ fun SummaryTable(viewModel: MealViewModel) {
                         colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFD32F2F))
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("PDF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text("PDF", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
 
                     // Export Excel Button
@@ -262,8 +309,8 @@ fun SummaryTable(viewModel: MealViewModel) {
                         colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF2E7D32))
                     ) {
                         Icon(Icons.Default.TableChart, contentDescription = "Excel", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Excel", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text("Excel", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -278,8 +325,8 @@ fun SummaryTable(viewModel: MealViewModel) {
                 selectedItems = selectedItems,
                 onItemsSelected = { selectedItems = it },
                 uniqueItems = uniqueMealItems,
-                selectedType = selectedType,
-                onTypeSelected = { selectedType = it },
+                selectedTypes = selectedTypes,
+                onTypesSelected = { selectedTypes = it },
                 transactionTypeOptions = transactionTypeOptions,
                 fromDateDialogState = fromDateDialogState,
                 toDateDialogState = toDateDialogState,
@@ -303,6 +350,7 @@ fun SummaryTable(viewModel: MealViewModel) {
 
                 // Scrollable Table Content
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f)
                 ) {
                     if (filteredMeals.isEmpty()) {
@@ -332,6 +380,26 @@ fun SummaryTable(viewModel: MealViewModel) {
                         if (index < filteredMeals.lastIndex) {
                             Divider(color = Color.LightGray, thickness = 0.5.dp)
                         }
+                    }
+                }
+
+                // + Add Exp Button Shifted Right Above Total Amount Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFFFF8E1))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { onNavigateToAddExp() },
+                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFF57C00)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add Exp", tint = Color.White, modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Exp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -495,8 +563,8 @@ private fun FilterControls(
     selectedItems: Set<String>,
     onItemsSelected: (Set<String>) -> Unit,
     uniqueItems: List<String>,
-    selectedType: String,
-    onTypeSelected: (String) -> Unit,
+    selectedTypes: Set<String>,
+    onTypesSelected: (Set<String>) -> Unit,
     transactionTypeOptions: List<String>,
     fromDateDialogState: MaterialDialogState,
     toDateDialogState: MaterialDialogState,
@@ -559,11 +627,11 @@ private fun FilterControls(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SingleSelectDropdownFilter(
+            MultiSelectDropdownFilter(
                 label = "Filter by Type",
-                selectedValue = selectedType,
+                selectedValues = selectedTypes,
                 options = transactionTypeOptions,
-                onValueSelected = onTypeSelected,
+                onValuesSelected = onTypesSelected,
                 modifier = Modifier.weight(1f).padding(end = 4.dp)
             )
 
@@ -572,7 +640,7 @@ private fun FilterControls(
                     onResetDates()
                     onNamesSelected(setOf(ALL_OPTION))
                     onItemsSelected(setOf(ALL_OPTION))
-                    onTypeSelected("All")
+                    onTypesSelected(setOf("Expenditure"))
                 },
                 modifier = Modifier.padding(start = 4.dp),
                 colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFFFEBEE))
@@ -583,46 +651,7 @@ private fun FilterControls(
     }
 }
 
-@Composable
-fun SingleSelectDropdownFilter(
-    label: String,
-    selectedValue: String,
-    options: List<String>,
-    onValueSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var expanded by remember { mutableStateOf(false) }
 
-    Box(modifier = modifier.wrapContentSize(Alignment.TopStart)) {
-        OutlinedTextField(
-            value = selectedValue,
-            onValueChange = {},
-            label = { Text(label) },
-            readOnly = true,
-            trailingIcon = {
-                Icon(
-                    Icons.Filled.ArrowDropDown,
-                    contentDescription = null,
-                    modifier = Modifier.clickable { expanded = !expanded }
-                )
-            },
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
-        )
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            options.forEach { option ->
-                DropdownMenuItem(onClick = {
-                    onValueSelected(option)
-                    expanded = false
-                }) {
-                    Text(text = option)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun MultiSelectDropdownFilter(
@@ -634,13 +663,22 @@ fun MultiSelectDropdownFilter(
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    val displayText = remember(selectedValues) {
-        if (selectedValues.isEmpty() || ALL_OPTION in selectedValues) {
+    val actualOptions = remember(options) { options.filter { it != ALL_OPTION } }
+
+    val isAllSelected = remember(selectedValues, actualOptions) {
+        ALL_OPTION in selectedValues || (actualOptions.isNotEmpty() && selectedValues.containsAll(actualOptions))
+    }
+
+    val displayText = remember(selectedValues, isAllSelected, actualOptions) {
+        if (isAllSelected) {
             ALL_OPTION
-        } else if (selectedValues.size == 1) {
-            selectedValues.first()
         } else {
-            "${selectedValues.size} selected"
+            val selectedActuals = selectedValues.filter { it != ALL_OPTION }
+            when (selectedActuals.size) {
+                0 -> "None selected"
+                1 -> selectedActuals.first()
+                else -> "${selectedActuals.size} selected"
+            }
         }
     }
 
@@ -665,27 +703,37 @@ fun MultiSelectDropdownFilter(
             modifier = Modifier.heightIn(max = 300.dp)
         ) {
             options.forEach { option ->
-                val isSelected = if (option == ALL_OPTION) {
-                    selectedValues.isEmpty() || ALL_OPTION in selectedValues
+                val isItemChecked = if (option == ALL_OPTION) {
+                    isAllSelected
                 } else {
-                    option in selectedValues && ALL_OPTION !in selectedValues
+                    isAllSelected || option in selectedValues
                 }
 
                 DropdownMenuItem(
                     onClick = {
                         if (option == ALL_OPTION) {
-                            onValuesSelected(setOf(ALL_OPTION))
-                        } else {
-                            val newSet = selectedValues.minus(ALL_OPTION).toMutableSet()
-                            if (isSelected) {
-                                newSet.remove(option)
+                            if (isAllSelected) {
+                                onValuesSelected(emptySet())
                             } else {
-                                newSet.add(option)
+                                onValuesSelected((actualOptions + ALL_OPTION).toSet())
                             }
-                            if (newSet.isEmpty()) {
-                                newSet.add(ALL_OPTION)
+                        } else {
+                            if (isAllSelected) {
+                                val newSet = actualOptions.filter { it != option }.toMutableSet()
+                                onValuesSelected(newSet)
+                            } else {
+                                val newSet = selectedValues.filter { it != ALL_OPTION }.toMutableSet()
+                                if (isItemChecked) {
+                                    newSet.remove(option)
+                                } else {
+                                    newSet.add(option)
+                                }
+
+                                if (actualOptions.isNotEmpty() && newSet.containsAll(actualOptions)) {
+                                    newSet.add(ALL_OPTION)
+                                }
+                                onValuesSelected(newSet)
                             }
-                            onValuesSelected(newSet)
                         }
                     }
                 ) {
@@ -694,7 +742,7 @@ fun MultiSelectDropdownFilter(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Checkbox(
-                            checked = isSelected,
+                            checked = isItemChecked,
                             onCheckedChange = null
                         )
                         Text(text = option)

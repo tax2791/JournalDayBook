@@ -1552,6 +1552,20 @@ fun HomeScreen(
                         )
 
                         OfflineActionCard(
+                            title = "Smart Notes & Reminders",
+                            subtitle = "Date Filtered Notes with Google Drive Auto-Sync",
+                            iconEmoji = "📝",
+                            badgeColor = Color(0xFFE91E63),
+                            bgColor = Color(0xFFFCE4EC),
+                            onClick = {
+                                val intent = Intent(context, database.MealActivity::class.java).apply {
+                                    putExtra("route", "smart_note")
+                                }
+                                context.startActivity(intent)
+                            }
+                        )
+
+                        OfflineActionCard(
                             title = "Standard Calculator",
                             subtitle = "Quick On-Screen Calculations",
                             iconEmoji = "🧮",
