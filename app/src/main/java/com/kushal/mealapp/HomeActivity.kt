@@ -1566,15 +1566,6 @@ fun HomeScreen(
                         )
 
                         OfflineActionCard(
-                            title = "Standard Calculator",
-                            subtitle = "Quick On-Screen Calculations",
-                            iconEmoji = "🧮",
-                            badgeColor = Color(0xFF388E3C),
-                            bgColor = Color(0xFFE8F5E9),
-                            onClick = { FloatingCalculatorState.show() }
-                        )
-
-                        OfflineActionCard(
                             title = "PRO Calculator & Converter",
                             subtitle = "EMI, Age & Unit Conversion Tools",
                             iconEmoji = "📊",
@@ -1582,6 +1573,9 @@ fun HomeScreen(
                             bgColor = Color(0xFFF3E5F5),
                             onClick = { showEMI = true }
                         )
+
+                        // Smart AI Math Expression Box (Just below PRO Calculator & Converter)
+                        SmartMathCalculationBoxHome()
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -1718,6 +1712,95 @@ fun HelpAndSuggestionCard() {
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF1565C0)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartMathCalculationBoxHome() {
+    var mathInput by remember { mutableStateOf("") }
+
+    val evalResult = remember(mathInput) {
+        if (mathInput.isBlank()) null else database.evaluateMathExpression(mathInput)
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🤖 ", fontSize = 16.sp)
+                    Text(
+                        text = "Smart AI Calculator Box",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1565C0)
+                    )
+                }
+                if (mathInput.isNotEmpty()) {
+                    Text(
+                        text = "Clear 🧹",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFD32F2F),
+                        modifier = Modifier.clickable { mathInput = "" }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Type any expression to compute in real-time (e.g. 50+25-80= or 150*2+500)",
+                fontSize = 11.sp,
+                color = Color.Gray
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = mathInput,
+                    onValueChange = { mathInput = it },
+                    placeholder = { Text("e.g. 50+25-80=", fontSize = 12.sp) },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF002B49)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (evalResult != null) Color(0xFF2E7D32) else Color(0xFF1565C0)
+                ) {
+                    Text(
+                        text = if (evalResult != null) {
+                            "= ${database.formatCurrency(evalResult)}"
+                        } else if (mathInput.isNotBlank()) {
+                            "Err"
+                        } else {
+                            "= Result"
+                        },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
     }

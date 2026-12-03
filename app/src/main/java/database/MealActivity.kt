@@ -76,7 +76,10 @@ class MealActivity : ComponentActivity() {
                     }
 
                     composable("listwise") {
-                        Listwise(viewModel = mealViewModel)
+                        Listwise(
+                            viewModel = mealViewModel,
+                            onNavigateToAddExp = { navController.navigate("meal_form") }
+                        )
                     }
 
                     composable("member_report") {

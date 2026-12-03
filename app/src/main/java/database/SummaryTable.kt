@@ -8,6 +8,7 @@ import android.app.DatePickerDialog
 import android.os.Build
 import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
@@ -46,6 +48,7 @@ import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
+import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -393,7 +396,20 @@ fun SummaryTable(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
-                        onClick = { onNavigateToAddExp() },
+                        onClick = {
+                            var handled = false
+                            try {
+                                onNavigateToAddExp()
+                                handled = true
+                            } catch (_: Exception) {}
+
+                            if (!handled) {
+                                val intent = android.content.Intent(context, MealActivity::class.java).apply {
+                                    putExtra("route", "meal_form")
+                                }
+                                context.startActivity(intent)
+                            }
+                        },
                         colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFF57C00)),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -570,88 +586,112 @@ private fun FilterControls(
     toDateDialogState: MaterialDialogState,
     onResetDates: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Date Pickers & Reset Row (Slim 32dp Chips)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = { fromDateDialogState.show() },
-                modifier = Modifier.weight(1f).padding(end = 4.dp),
-                colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFE8F5E9))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFE8F5E9),
+                border = BorderStroke(0.5.dp, Color(0xFFA5D6A7)),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clickable { fromDateDialogState.show() }
             ) {
-                Text(
-                    text = if (fromDate.isEmpty()) "From Date" else "From: $fromDate",
-                    color = Color.Black
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (fromDate.isEmpty()) "From: Date" else "From: $fromDate",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1B5E20)
+                    )
+                }
             }
 
-            Button(
-                onClick = { toDateDialogState.show() },
-                modifier = Modifier.weight(1f).padding(start = 4.dp),
-                colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFE8F5E9))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFE8F5E9),
+                border = BorderStroke(0.5.dp, Color(0xFFA5D6A7)),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clickable { toDateDialogState.show() }
             ) {
-                Text(
-                    text = if (toDate.isEmpty()) "To Date" else "To: $toDate",
-                    color = Color.Black
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (toDate.isEmpty()) "To: Date" else "To: $toDate",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1B5E20)
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFFFEBEE),
+                border = BorderStroke(0.5.dp, Color(0xFFEF9A9A)),
+                modifier = Modifier
+                    .height(32.dp)
+                    .clickable {
+                        onResetDates()
+                        onNamesSelected(setOf(ALL_OPTION))
+                        onItemsSelected(setOf(ALL_OPTION))
+                        onTypesSelected(setOf("Expenditure"))
+                    }
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Reset 🔄",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFC62828)
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
 
+        // Multi-Select Dropdowns Row (Slim 36dp Pill Dropdowns)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             MultiSelectDropdownFilter(
-                label = "Filter by Name",
+                label = "Name",
                 selectedValues = selectedNames,
                 options = uniqueNames,
                 onValuesSelected = onNamesSelected,
-                modifier = Modifier.weight(1f).padding(end = 4.dp)
+                modifier = Modifier.weight(1f)
             )
 
             MultiSelectDropdownFilter(
-                label = "Filter by Item",
+                label = "Item",
                 selectedValues = selectedItems,
                 options = uniqueItems,
                 onValuesSelected = onItemsSelected,
-                modifier = Modifier.weight(1f).padding(start = 4.dp)
+                modifier = Modifier.weight(1f)
             )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
             MultiSelectDropdownFilter(
-                label = "Filter by Type",
+                label = "Type",
                 selectedValues = selectedTypes,
                 options = transactionTypeOptions,
                 onValuesSelected = onTypesSelected,
-                modifier = Modifier.weight(1f).padding(end = 4.dp)
+                modifier = Modifier.weight(1f)
             )
-
-            Button(
-                onClick = {
-                    onResetDates()
-                    onNamesSelected(setOf(ALL_OPTION))
-                    onItemsSelected(setOf(ALL_OPTION))
-                    onTypesSelected(setOf("Expenditure"))
-                },
-                modifier = Modifier.padding(start = 4.dp),
-                colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFFFEBEE))
-            ) {
-                Text("Reset Filters", color = Color.Black)
-            }
         }
     }
 }
-
-
 
 @Composable
 fun MultiSelectDropdownFilter(
@@ -675,7 +715,7 @@ fun MultiSelectDropdownFilter(
         } else {
             val selectedActuals = selectedValues.filter { it != ALL_OPTION }
             when (selectedActuals.size) {
-                0 -> "None selected"
+                0 -> "None"
                 1 -> selectedActuals.first()
                 else -> "${selectedActuals.size} selected"
             }
@@ -683,24 +723,42 @@ fun MultiSelectDropdownFilter(
     }
 
     Box(modifier = modifier.wrapContentSize(Alignment.TopStart)) {
-        OutlinedTextField(
-            value = displayText,
-            onValueChange = {},
-            label = { Text(label) },
-            readOnly = true,
-            trailingIcon = {
-                Icon(
-                    Icons.Filled.ArrowDropDown,
-                    contentDescription = null,
-                    modifier = Modifier.clickable { expanded = !expanded }
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, Color(0xFFB0BEC5)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clickable { expanded = !expanded }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$label: $displayText",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1C313A),
+                    maxLines = 1
                 )
-            },
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
-        )
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = Color(0xFF455A64)
+                )
+            }
+        }
+
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 300.dp)
+            modifier = Modifier.heightIn(max = 280.dp)
         ) {
             options.forEach { option ->
                 val isItemChecked = if (option == ALL_OPTION) {
@@ -739,13 +797,13 @@ fun MultiSelectDropdownFilter(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Checkbox(
                             checked = isItemChecked,
                             onCheckedChange = null
                         )
-                        Text(text = option)
+                        Text(text = option, fontSize = 12.sp)
                     }
                 }
             }
