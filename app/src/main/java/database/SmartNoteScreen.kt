@@ -2,9 +2,15 @@
 
 package database
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -49,9 +55,27 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
     val context = LocalContext.current
     val allNotes by viewModel.allSmartNotes.collectAsState(initial = emptyList())
 
+    // Check and request Notification permission on Android 13+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (!isGranted) {
+            Toast.makeText(context, "Please allow Notifications permission to receive Reminder Alarms", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     // --- Search & Filter States ---
     var searchQuery by remember { mutableStateOf("") }
     var selectedTag by remember { mutableStateOf("All") }
+    var globalFontScale by remember { mutableFloatStateOf(1.0f) }
 
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
 
@@ -137,27 +161,7 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                         )
                     }
                 },
-                actions = {
-                    Button(
-                        onClick = {
-                            noteToEdit = null
-                            showNoteDialog = true
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "New Note", tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("New Note", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    IconButton(onClick = { com.kushal.mealapp.FloatingCalculatorState.show() }) {
-                        Text("🧮", fontSize = 18.sp)
-                    }
-                },
+                actions = {},
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
             )
         },
@@ -256,19 +260,56 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(Icons.Default.DateRange, contentDescription = "To Date", modifier = Modifier.size(16.dp))
                         }
+                    }
 
-                        if (fromDateStr.isNotEmpty() || toDateStr.isNotEmpty() || selectedTag != "All" || searchQuery.isNotEmpty()) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Font Zoom & Reset Control Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Zoom Text:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.DarkGray)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFE3F2FD),
+                                border = BorderStroke(0.5.dp, Color(0xFF90CAF9)),
+                                modifier = Modifier.clickable {
+                                    globalFontScale = (globalFontScale - 0.15f).coerceAtLeast(0.7f)
+                                }
+                            ) {
+                                Text("A- Minimise", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0), modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFE3F2FD),
+                                border = BorderStroke(0.5.dp, Color(0xFF90CAF9)),
+                                modifier = Modifier.clickable {
+                                    globalFontScale = (globalFontScale + 0.15f).coerceAtMost(1.5f)
+                                }
+                            ) {
+                                Text("A+ Maximise", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0), modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+                            }
+                        }
+
+                        if (fromDateStr.isNotEmpty() || toDateStr.isNotEmpty() || selectedTag != "All" || searchQuery.isNotEmpty() || globalFontScale != 1.0f) {
                             TextButton(
                                 onClick = {
                                     fromDateStr = ""
                                     toDateStr = ""
                                     selectedTag = "All"
                                     searchQuery = ""
+                                    globalFontScale = 1.0f
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp)
                             ) {
-                                Text("Reset", fontSize = 12.sp, color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold)
+                                Text("Reset Filters", fontSize = 12.sp, color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -340,6 +381,7 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                         NoteCard(
                             note = note,
                             dateFormat = dateFormat,
+                            globalFontScale = globalFontScale,
                             onEdit = {
                                 noteToEdit = note
                                 showNoteDialog = true
@@ -438,12 +480,13 @@ data class NoteDesignConfig(
     val themeIdx: Int,
     val fontIdx: Int,
     val textColorIdx: Int,
-    val hasReminder: Boolean
+    val hasReminder: Boolean,
+    val fontSizeIdx: Int
 )
 
 fun parseNoteDesign(rawTag: String): NoteDesignConfig {
     if (!rawTag.contains("|")) {
-        return NoteDesignConfig(rawTag.ifBlank { "General" }, 0, 0, 0, false)
+        return NoteDesignConfig(rawTag.ifBlank { "General" }, 0, 0, 0, false, 1)
     }
 
     val parts = rawTag.split("|")
@@ -453,6 +496,7 @@ fun parseNoteDesign(rawTag: String): NoteDesignConfig {
     var font = 0
     var textColor = 0
     var hasReminder = false
+    var fontSize = 1 // Default 1 = Regular 14sp
 
     parts.drop(1).forEach { part ->
         val kv = part.split(":")
@@ -462,16 +506,24 @@ fun parseNoteDesign(rawTag: String): NoteDesignConfig {
                 "font" -> font = kv[1].toIntOrNull() ?: 0
                 "text" -> textColor = kv[1].toIntOrNull() ?: 0
                 "rem" -> hasReminder = kv[1] == "1" || kv[1].equals("true", ignoreCase = true)
+                "size" -> fontSize = kv[1].toIntOrNull() ?: 1
             }
         }
     }
 
-    return NoteDesignConfig(cleanTag, theme, font, textColor, hasReminder)
+    return NoteDesignConfig(cleanTag, theme, font, textColor, hasReminder, fontSize)
 }
 
-fun encodeNoteDesign(tag: String, themeIdx: Int, fontIdx: Int, textColorIdx: Int, hasReminder: Boolean): String {
+fun encodeNoteDesign(
+    tag: String,
+    themeIdx: Int,
+    fontIdx: Int,
+    textColorIdx: Int,
+    hasReminder: Boolean,
+    fontSizeIdx: Int = 1
+): String {
     val remFlag = if (hasReminder) "1" else "0"
-    return "${tag.trim()}|theme:$themeIdx|font:$fontIdx|text:$textColorIdx|rem:$remFlag"
+    return "${tag.trim()}|theme:$themeIdx|font:$fontIdx|text:$textColorIdx|rem:$remFlag|size:$fontSizeIdx"
 }
 
 data class NotePalette(
@@ -510,12 +562,20 @@ val textColors = listOf(
     Color(0xFFE65100) to "Amber 🟧"
 )
 
+val fontSizesList = listOf(
+    Pair(14.sp, 12.sp) to "Small 🔠",
+    Pair(16.sp, 14.sp) to "Regular 🔠",
+    Pair(19.sp, 17.sp) to "Large 🔠",
+    Pair(23.sp, 20.sp) to "XL 🔠"
+)
+
 // --- Note Card Item Component ---
 
 @Composable
 fun NoteCard(
     note: SmartNote,
     dateFormat: SimpleDateFormat,
+    globalFontScale: Float = 1.0f,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onSetReminder: () -> Unit
@@ -524,6 +584,10 @@ fun NoteCard(
     val palette = cardThemes.getOrElse(design.themeIdx) { cardThemes[0] }
     val fontFamily = fontFamilies.getOrElse(design.fontIdx) { fontFamilies[0] }.first
     val customTextColor = textColors.getOrElse(design.textColorIdx) { textColors[0] }.first
+
+    val sizePair = fontSizesList.getOrElse(design.fontSizeIdx) { fontSizesList[1] }.first
+    val titleFontSize = (sizePair.first.value * globalFontScale).sp
+    val bodyFontSize = (sizePair.second.value * globalFontScale).sp
 
     val titleColor = if (customTextColor != Color.Unspecified) customTextColor else palette.defaultTitleColor
     val bodyColor = if (customTextColor != Color.Unspecified) customTextColor else if (palette.cardBg == Color(0xFF1E293B)) Color(0xFFE2E8F0) else Color(0xFF263238)
@@ -582,7 +646,7 @@ fun NoteCard(
             // Note Title
             Text(
                 text = note.title,
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = titleFontSize,
                 fontWeight = FontWeight.Bold,
                 color = titleColor,
                 fontFamily = fontFamily
@@ -593,7 +657,7 @@ fun NoteCard(
             // Note Content
             Text(
                 text = note.content,
-                style = MaterialTheme.typography.bodyMedium,
+                fontSize = bodyFontSize,
                 color = bodyColor,
                 fontFamily = fontFamily,
                 maxLines = 6,
@@ -666,6 +730,7 @@ fun AddEditNoteDialog(
     var selectedThemeIdx by remember { mutableStateOf(initialDesign.themeIdx) }
     var selectedFontIdx by remember { mutableStateOf(initialDesign.fontIdx) }
     var selectedTextColorIdx by remember { mutableStateOf(initialDesign.textColorIdx) }
+    var selectedFontSizeIdx by remember { mutableStateOf(initialDesign.fontSizeIdx) }
 
     var selectedDate by remember { mutableStateOf(initialNote?.date ?: Date()) }
     var dateText by remember { mutableStateOf(dateFormat.format(selectedDate)) }
@@ -750,55 +815,92 @@ fun AddEditNoteDialog(
 
                 HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
 
-                // --- 🎨 Design & Theme Customizer ---
-                Text("🎨 Card Background Theme:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+                // --- 🎨 Optional Design & Theme Customizer (Collapsible) ---
+                var showDesignOptions by remember { mutableStateOf(false) }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .clickable { showDesignOptions = !showDesignOptions }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    cardThemes.forEachIndexed { idx, theme ->
-                        val isSelected = selectedThemeIdx == idx
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedThemeIdx = idx },
-                            label = { Text(theme.name, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
-                        )
-                    }
+                    Text(
+                        text = if (showDesignOptions) "🎨 Hide Theme & Font Customizer ▴" else "🎨 Customize Theme & Font (Optional) ▾",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1565C0)
+                    )
                 }
 
-                Text("🔤 Font Style Choice:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    fontFamilies.forEachIndexed { idx, fontItem ->
-                        val isSelected = selectedFontIdx == idx
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedFontIdx = idx },
-                            label = { Text(fontItem.second, fontSize = 11.sp) }
-                        )
+                if (showDesignOptions) {
+                    Text("Note Text Size Choice (Minimise / Maximise):", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        fontSizesList.forEachIndexed { idx, sizeItem ->
+                            val isSelected = selectedFontSizeIdx == idx
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedFontSizeIdx = idx },
+                                label = { Text(sizeItem.second, fontSize = 11.sp) }
+                            )
+                        }
                     }
-                }
 
-                Text("🎨 Text Color Choice:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    textColors.forEachIndexed { idx, colorItem ->
-                        val isSelected = selectedTextColorIdx == idx
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedTextColorIdx = idx },
-                            label = { Text(colorItem.second, fontSize = 11.sp) }
-                        )
+                    Text("Card Background Theme:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        cardThemes.forEachIndexed { idx, theme ->
+                            val isSelected = selectedThemeIdx == idx
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedThemeIdx = idx },
+                                label = { Text(theme.name, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                            )
+                        }
+                    }
+
+                    Text("Font Style Choice:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        fontFamilies.forEachIndexed { idx, fontItem ->
+                            val isSelected = selectedFontIdx == idx
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedFontIdx = idx },
+                                label = { Text(fontItem.second, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Text("Text Color Choice:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        textColors.forEachIndexed { idx, colorItem ->
+                            val isSelected = selectedTextColorIdx == idx
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedTextColorIdx = idx },
+                                label = { Text(colorItem.second, fontSize = 11.sp) }
+                            )
+                        }
                     }
                 }
 
@@ -989,7 +1091,7 @@ fun AddEditNoteDialog(
                         return@Button
                     }
                     val baseTag = if (isCustomTag) customTag.trim().ifBlank { "General" } else selectedTag
-                    val finalEncodedTag = encodeNoteDesign(baseTag, selectedThemeIdx, selectedFontIdx, selectedTextColorIdx, isReminderEnabled)
+                    val finalEncodedTag = encodeNoteDesign(baseTag, selectedThemeIdx, selectedFontIdx, selectedTextColorIdx, isReminderEnabled, selectedFontSizeIdx)
 
                     if (isReminderEnabled) {
                         val hour = reminderHourText.toIntOrNull() ?: 9

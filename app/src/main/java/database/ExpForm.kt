@@ -40,7 +40,8 @@ import java.util.*
 @Composable
 fun ExpForm(
     viewModel: MealViewModel,
-    onNavigateToAddMember: () -> Unit = {}
+    onNavigateToAddMember: () -> Unit = {},
+    onSaveComplete: () -> Unit = {}
 ) {
     val membersState by viewModel.allMembers.collectAsState(initial = null)
     val members = membersState ?: emptyList()
@@ -827,6 +828,7 @@ fun ExpForm(
                                 date = Date()
                                 dateInput = dateFormat.format(Date())
                                 DriveBackupManager.syncAutomatically(context)
+                                onSaveComplete()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()

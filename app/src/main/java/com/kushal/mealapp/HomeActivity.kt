@@ -1720,6 +1720,7 @@ fun HelpAndSuggestionCard() {
 @Composable
 private fun SmartMathCalculationBoxHome() {
     var mathInput by remember { mutableStateOf("") }
+    var showKeypad by remember { mutableStateOf(false) }
 
     val evalResult = remember(mathInput) {
         if (mathInput.isBlank()) null else database.evaluateMathExpression(mathInput)
@@ -1748,20 +1749,31 @@ private fun SmartMathCalculationBoxHome() {
                         color = Color(0xFF1565C0)
                     )
                 }
-                if (mathInput.isNotEmpty()) {
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Clear 🧹",
+                        text = if (showKeypad) "⌨️ Keypad ▴" else "⌨️ Keypad ▾",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD32F2F),
-                        modifier = Modifier.clickable { mathInput = "" }
+                        color = Color(0xFF1565C0),
+                        modifier = Modifier.clickable { showKeypad = !showKeypad }
                     )
+
+                    if (mathInput.isNotEmpty()) {
+                        Text(
+                            text = "Clear 🧹",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFD32F2F),
+                            modifier = Modifier.clickable { mathInput = "" }
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Type any expression to compute in real-time (e.g. 50+25-80= or 150*2+500)",
+                text = "Type or tap keypad (e.g. 50+25-80= or 150*2+500)",
                 fontSize = 11.sp,
                 color = Color.Gray
             )
@@ -1800,6 +1812,79 @@ private fun SmartMathCalculationBoxHome() {
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
+                }
+            }
+
+            if (showKeypad) {
+                Spacer(modifier = Modifier.height(6.dp))
+                SmartMathKeypadHome(
+                    onKeyClick = { key -> mathInput += key },
+                    onClear = { mathInput = "" }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartMathKeypadHome(
+    onKeyClick: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    val keys = listOf(
+        listOf("C", "(", ")", "÷"),
+        listOf("7", "8", "9", "×"),
+        listOf("4", "5", "6", "-"),
+        listOf("1", "2", "3", "+"),
+        listOf("0", ".", "%", "=")
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        keys.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                row.forEach { key ->
+                    val isOperator = key in listOf("÷", "×", "-", "+", "=", "%")
+                    val isAction = key in listOf("C", "(", ")")
+                    val btnBg = when {
+                        key == "=" -> Color(0xFF2E7D32)
+                        key == "C" -> Color(0xFFD32F2F)
+                        isOperator -> Color(0xFF1565C0)
+                        isAction -> Color(0xFF7B1FA2)
+                        else -> Color(0xFFECEFF1)
+                    }
+                    val btnTextColor = if (key in listOf("=", "C") || isOperator || isAction) Color.White else Color(0xFF263238)
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = btnBg,
+                        shadowElevation = 1.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clickable {
+                                when (key) {
+                                    "C" -> onClear()
+                                    "÷" -> onKeyClick("/")
+                                    "×" -> onKeyClick("*")
+                                    else -> onKeyClick(key)
+                                }
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = key,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = btnTextColor
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -84,6 +84,23 @@ class NoteReminderReceiver : BroadcastReceiver() {
             builder.setFullScreenIntent(pendingIntent, true)
         }
 
+        // Explicit Audio Ringtone Playback
+        try {
+            val ringtone = RingtoneManager.getRingtone(context, alarmSoundUri)
+            ringtone?.play()
+        } catch (e: Exception) {
+            Log.e("NoteReminder", "Failed to play ringtone", e)
+        }
+
+        // Flash Toast Alert
+        try {
+            Toast.makeText(
+                context,
+                "⏰ REMINDER ALARM ⏰\n$noteTitle\n$noteContent",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (_: Exception) {}
+
         try {
             notificationManager.notify((noteId % 100000).toInt(), builder.build())
         } catch (e: Exception) {

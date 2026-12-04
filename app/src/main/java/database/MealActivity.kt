@@ -40,7 +40,15 @@ class MealActivity : ComponentActivity() {
                     }
 
                     composable("add_meal_form") {
-                        AddMealForm(viewModel = mealViewModel)
+                        ExpForm(
+                            viewModel = mealViewModel,
+                            onNavigateToAddMember = {
+                                navController.navigate("member_form")
+                            },
+                            onSaveComplete = {
+                                // Main menu route: Stay on page for next entry
+                            }
+                        )
                     }
 
                     composable("summary_table") {
@@ -52,6 +60,11 @@ class MealActivity : ComponentActivity() {
                             viewModel = mealViewModel,
                             onNavigateToAddMember = {
                                 navController.navigate("member_form")
+                            },
+                            onSaveComplete = {
+                                if (navController.previousBackStackEntry != null) {
+                                    navController.popBackStack()
+                                }
                             }
                         )
                     }

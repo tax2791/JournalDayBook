@@ -164,7 +164,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     selected = false,
                     onClick = {
                         scope.launch { drawerState.close() }
-                        navController.navigate("meal_form")
+                        navController.navigate("add_meal_form")
                     },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
@@ -416,7 +416,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                             icon = Icons.Outlined.Edit,
                             badgeColor = Color(0xFFF57C00),
                             bgColor = Color(0xFFFFF3E0),
-                            onClick = { navController.navigate("meal_form") }
+                            onClick = { navController.navigate("add_meal_form") }
                         )
                     }
                     item {
