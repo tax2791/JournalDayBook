@@ -119,6 +119,12 @@ class NoteReminderReceiver : BroadcastReceiver() {
             )
 
             try {
+                val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    alarmManager.canScheduleExactAlarms()
+                } else {
+                    true
+                }
+
                 if (repeatIntervalHours > 0) {
                     val intervalMillis = repeatIntervalHours * 3600L * 1000L
                     alarmManager.setRepeating(
@@ -127,25 +133,35 @@ class NoteReminderReceiver : BroadcastReceiver() {
                         intervalMillis,
                         pendingIntent
                     )
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    val clockInfo = AlarmManager.AlarmClockInfo(triggerTimeMillis, pendingIntent)
-                    alarmManager.setAlarmClock(clockInfo, pendingIntent)
+                } else if (canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerTimeMillis,
+                        pendingIntent
+                    )
                 } else {
-                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTimeMillis, pendingIntent)
+                    alarmManager.set(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerTimeMillis,
+                        pendingIntent
+                    )
                 }
 
                 val timeFormat = SimpleDateFormat("dd MMM yyyy, hh:mm:ss a", Locale.getDefault())
                 val timeStr = timeFormat.format(Date(triggerTimeMillis))
                 val typeStr = if (repeatIntervalHours > 0) "Every $repeatIntervalHours Hours" else "One-Time Alarm"
                 Toast.makeText(context, "⏰ Alarm Sound & Flash Alert set for $timeStr ($typeStr)!", Toast.LENGTH_LONG).show()
-            } catch (e: Exception) {
-                Log.e("NoteReminder", "Failed to schedule alarm clock", e)
+            } catch (e: SecurityException) {
+                Log.e("NoteReminder", "SecurityException scheduling exact alarm, falling back to set()", e)
                 try {
                     alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTimeMillis, pendingIntent)
                     Toast.makeText(context, "⏰ Reminder set successfully!", Toast.LENGTH_SHORT).show()
                 } catch (ex: Exception) {
                     Toast.makeText(context, "Failed to schedule alarm: ${ex.message}", Toast.LENGTH_SHORT).show()
                 }
+            } catch (e: Exception) {
+                Log.e("NoteReminder", "Failed to schedule alarm", e)
+                Toast.makeText(context, "Failed to schedule alarm: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }

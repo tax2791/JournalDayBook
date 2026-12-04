@@ -138,6 +138,22 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                     }
                 },
                 actions = {
+                    Button(
+                        onClick = {
+                            noteToEdit = null
+                            showNoteDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "New Note", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("New Note", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
                     IconButton(onClick = { com.kushal.mealapp.FloatingCalculatorState.show() }) {
                         Text("🧮", fontSize = 18.sp)
                     }
@@ -317,6 +333,7 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 90.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredNotes, key = { it.id }) { note ->
