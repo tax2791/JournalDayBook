@@ -3,6 +3,7 @@ package database
 import androidx.lifecycle.LiveData
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
+import java.util.Date
 
 @Dao
 interface MealDao {
@@ -60,6 +61,9 @@ interface MealDao {
 
     @Query("SELECT * FROM meal1 WHERE name != ''")
     fun getAllMeals1(): LiveData<List<Meal1>>
+
+    @Query("SELECT date FROM meal1 WHERE name != ''")
+    suspend fun getAllMeal1Dates(): List<Date>
 
     @Query("SELECT COUNT(DISTINCT name) FROM meal1")
     fun getNumUniqueNames(): LiveData<Int>

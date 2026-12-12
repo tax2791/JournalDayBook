@@ -78,6 +78,37 @@ object DriveBackupManager {
         }
     }
 
+    fun isProUser(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+        return prefs.getBoolean("isProVersion", false)
+    }
+
+    /** Returns the number of distinct calendar months with My Expenses (meal1) records. */
+    suspend fun getExpenseMonthsCount(context: Context): Int = withContext(Dispatchers.IO) {
+        try {
+            val dates = MyApp.getDatabase(context).mealDao().getAllMeal1Dates()
+            if (dates.isEmpty()) return@withContext 0
+            val cal = java.util.Calendar.getInstance()
+            dates.asSequence().map { date ->
+                cal.time = date
+                cal.get(java.util.Calendar.YEAR) * 12 + cal.get(java.util.Calendar.MONTH)
+            }.distinct().count()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking expense months", e)
+            0
+        }
+    }
+
+    /** Checks whether My Expenses (meal1) records span at least 3 distinct months. */
+    suspend fun hasReachedThreeMonthsOfExpenses(context: Context): Boolean {
+        return getExpenseMonthsCount(context) >= 3
+    }
+
+    suspend fun requiresProForExpensesBackup(context: Context): Boolean {
+        if (isProUser(context)) return false
+        return hasReachedThreeMonthsOfExpenses(context)
+    }
+
     /** ⚡ Automatic Background Sync
      * Checks if Auto-Sync is enabled in settings, internet is connected, and a Google account is signed in.
      * If enabled, uploads/syncs the database in the background without interrupting the user.
@@ -100,6 +131,10 @@ object DriveBackupManager {
         }
 
         CoroutineScope(Dispatchers.IO).launch {
+            if (requiresProForExpensesBackup(context)) {
+                Log.d(TAG, "⚡ Auto-sync skipped: 3+ months of My Expenses data requires PRO subscription")
+                return@launch
+            }
             _isSyncing.value = true
             try {
                 uploadDatabaseToDriveInternal(account, context)

@@ -21,6 +21,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -996,39 +997,42 @@ fun OfflineActionCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(bgColor),
                 contentAlignment = Alignment.Center
             ) {
-                Text(iconEmoji, fontSize = 24.sp)
+                Text(iconEmoji, fontSize = 23.sp)
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1F2937)
+                    color = Color(0xFF0F172A)
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     fontSize = 12.sp,
-                    color = Color.Gray
+                    color = Color(0xFF64748B)
                 )
             }
+            Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
                     .size(32.dp)
@@ -1036,7 +1040,7 @@ fun OfflineActionCard(
                     .background(bgColor),
                 contentAlignment = Alignment.Center
             ) {
-                Text("➔", fontSize = 14.sp, color = badgeColor, fontWeight = FontWeight.Bold)
+                Text("›", fontSize = 18.sp, color = badgeColor, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1053,9 +1057,10 @@ fun OnlineGridCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1067,7 +1072,7 @@ fun OnlineGridCard(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(bgColor),
                 contentAlignment = Alignment.Center
             ) {
@@ -1078,7 +1083,7 @@ fun OnlineGridCard(
                 text = title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF1F2937),
+                color = Color(0xFF0F172A),
                 textAlign = TextAlign.Center
             )
         }
@@ -1224,6 +1229,30 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
 
+                NavigationDrawerItem(
+                    label = { Text("Monthly Report", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                    icon = {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0xFFE1F5FE), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Analytics, contentDescription = null, tint = Color(0xFF0288D1))
+                        }
+                    },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        val intent = Intent(context, database.MealActivity::class.java).apply {
+                            putExtra("route", "listwise")
+                        }
+                        context.startActivity(intent)
+                    },
+                    colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = Color.LightGray.copy(alpha = 0.5f))
 
                 NavigationDrawerItem(
@@ -1268,6 +1297,27 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
 
+                NavigationDrawerItem(
+                    label = { Text("Help & Suggestions", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                    icon = {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0xFFE0F2FE), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Email, contentDescription = null, tint = Color(0xFF0284C7))
+                        }
+                    },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        openHelpAndSuggestionsEmail(context)
+                    },
+                    colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+
                 Spacer(modifier = Modifier.weight(1f))
 
                 Box(
@@ -1291,19 +1341,27 @@ fun HomeScreen(
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFFF4F6F9))
+                .background(Color(0xFFF1F5F9))
                 .windowInsetsPadding(WindowInsets.safeDrawing),
-            containerColor = Color(0xFFF4F6F9),
+            containerColor = Color(0xFFF1F5F9),
             topBar = {
                 @OptIn(ExperimentalMaterial3Api::class)
                 TopAppBar(
                     title = {
-                        Text(
-                            text = "Journal DayBook",
-                            color = Color(0xFF002B49),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        )
+                        Column {
+                            Text(
+                                text = "Journal DayBook",
+                                color = Color(0xFF0F172A),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 20.sp
+                            )
+                            Text(
+                                text = "Smart Expense & Ledger Suite",
+                                color = Color(0xFF64748B),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     },
                     navigationIcon = {
                         Box(
@@ -1312,9 +1370,9 @@ fun HomeScreen(
                                 .size(40.dp)
                                 .background(
                                     brush = Brush.linearGradient(
-                                        colors = listOf(Color(0xFF0288D1), Color(0xFF26A69A))
+                                        colors = listOf(Color(0xFF0F4C81), Color(0xFF0288D1), Color(0xFF0D9488))
                                     ),
-                                    shape = CircleShape
+                                    shape = RoundedCornerShape(12.dp)
                                 )
                                 .clickable { scope.launch { drawerState.open() } },
                             contentAlignment = Alignment.Center
@@ -1328,8 +1386,21 @@ fun HomeScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { FloatingCalculatorState.show() }) {
-                            Text("🧮", fontSize = 18.sp)
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFE0F2FE))
+                                .clickable { FloatingCalculatorState.show() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Calculate,
+                                contentDescription = "Quick Calculator",
+                                tint = Color(0xFF0284C7),
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
@@ -1339,7 +1410,7 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF4F6F9))
+                        .background(Color(0xFFF1F5F9))
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -1363,11 +1434,15 @@ fun HomeScreen(
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
                 ) {
+                    val activeBrush = Brush.horizontalGradient(
+                        colors = listOf(Color(0xFF0F4C81), Color(0xFF0288D1))
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1379,7 +1454,10 @@ fun HomeScreen(
                                 .weight(1f)
                                 .height(42.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(if (showOfflineSection) Color(0xFF0288D1) else Color.Transparent)
+                                .then(
+                                    if (showOfflineSection) Modifier.background(activeBrush)
+                                    else Modifier.background(Color.Transparent)
+                                )
                                 .clickable { showOfflineSection = true },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1389,7 +1467,7 @@ fun HomeScreen(
                                     "Offline Mode",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = if (showOfflineSection) Color.White else Color(0xFF555555)
+                                    color = if (showOfflineSection) Color.White else Color(0xFF64748B)
                                 )
                             }
                         }
@@ -1399,7 +1477,10 @@ fun HomeScreen(
                                 .weight(1f)
                                 .height(42.dp)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(if (!showOfflineSection) Color(0xFF0288D1) else Color.Transparent)
+                                .then(
+                                    if (!showOfflineSection) Modifier.background(activeBrush)
+                                    else Modifier.background(Color.Transparent)
+                                )
                                 .clickable { showOfflineSection = false },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1409,7 +1490,7 @@ fun HomeScreen(
                                     "Online Mode",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = if (!showOfflineSection) Color.White else Color(0xFF555555)
+                                    color = if (!showOfflineSection) Color.White else Color(0xFF64748B)
                                 )
                             }
                         }
@@ -1431,8 +1512,9 @@ fun HomeScreen(
                             SignupForm()
                         } else {
                             Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E88E5)),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
@@ -1441,13 +1523,20 @@ fun HomeScreen(
                                     }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(Color(0xFF0F2942), Color(0xFF1565C0))
+                                            )
+                                        )
+                                        .padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .clip(CircleShape)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .background(Color.White.copy(alpha = 0.2f)),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -1458,7 +1547,18 @@ fun HomeScreen(
                                         Text("Welcome back,", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
                                         Text("$username!", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                                     }
-                                    Text("Account ➔", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color.White.copy(alpha = 0.2f)
+                                    ) {
+                                        Text(
+                                            "Account ›",
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1528,6 +1628,67 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        // Hero Workspace Summary Card
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(Color(0xFF0F2942), Color(0xFF1565C0), Color(0xFF0D9488))
+                                        )
+                                    )
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Offline Workspace",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Fast local ledger, loans, notes & calculators",
+                                        fontSize = 12.sp,
+                                        color = Color.White.copy(alpha = 0.85f)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.White.copy(alpha = 0.2f),
+                                    modifier = Modifier.clickable { onNavigate(GoogleSignInActivity::class.java) }
+                                ) {
+                                    Text(
+                                        text = "☁️ Sync",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "QUICK TOOLS & LEDGERS",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            color = Color(0xFF64748B),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, start = 4.dp)
+                        )
+
                         OfflineActionCard(
                             title = "Backup to Drive",
                             subtitle = "Automatic Cloud Synchronization",
@@ -1571,7 +1732,7 @@ fun HomeScreen(
 
                         OfflineActionCard(
                             title = "PRO Calculator & Converter",
-                            subtitle = "EMI, Age & Unit Conversion Tools",
+                            subtitle = "EMI, SIP, SI & CI, Age & Unit Tools",
                             iconEmoji = "📊",
                             badgeColor = Color(0xFF7B1FA2),
                             bgColor = Color(0xFFF3E5F5),
@@ -1581,19 +1742,20 @@ fun HomeScreen(
                         // Smart AI Math Expression Box (Just below PRO Calculator & Converter)
                         SmartMathCalculationBoxHome()
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         val mealList by mealViewModel.allMeals1.observeAsState(emptyList())
                         if (mealList.isNotEmpty()) {
                             MealPieChart1(viewModel = mealViewModel)
                         } else {
                             Card(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(180.dp)
+                                    .height(170.dp)
                             ) {
                                 Box(
                                     modifier = Modifier.fillMaxSize(),
@@ -1606,12 +1768,12 @@ fun HomeScreen(
                                             "No Expense Data Yet",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 15.sp,
-                                            color = Color.Gray
+                                            color = Color(0xFF334155)
                                         )
                                         Text(
                                             "Add transactions in My Expenses to see pie chart",
                                             fontSize = 12.sp,
-                                            color = Color.LightGray
+                                            color = Color(0xFF64748B)
                                         )
                                     }
                                 }
@@ -1635,35 +1797,38 @@ fun HomeScreen(
     if (showForgotDialog) ForgotPassword(onDismiss = { showForgotDialog = false })
 }
 
+private fun openHelpAndSuggestionsEmail(context: Context) {
+    try {
+        val intent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:kushal.dan@gmail.com")
+            putExtra(Intent.EXTRA_SUBJECT, "Journal DayBook - Help & Suggestion")
+            putExtra(Intent.EXTRA_TEXT, "Hello Kushal,\n\nI have the following query / suggestion regarding Journal DayBook:\n\n")
+        }
+        context.startActivity(Intent.createChooser(intent, "Send Email via..."))
+    } catch (_: Exception) {
+        Toast.makeText(context, "No email client found on device", Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 fun HelpAndSuggestionCard() {
     val context = LocalContext.current
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clickable {
-                try {
-                    val intent = Intent(Intent.ACTION_SENDTO).apply {
-                        data = Uri.parse("mailto:kushal.dan@gmail.com")
-                        putExtra(Intent.EXTRA_SUBJECT, "Journal DayBook - Help & Suggestion")
-                        putExtra(Intent.EXTRA_TEXT, "Hello Kushal,\n\nI have the following query / suggestion regarding Journal DayBook:\n\n")
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Send Email via..."))
-                } catch (e: Exception) {
-                    Toast.makeText(context, "No email client found on device", Toast.LENGTH_SHORT).show()
-                }
-            }
+            .clickable { openHelpAndSuggestionsEmail(context) }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             // Line 1: Header Title & Support Badge
             Row(
@@ -1678,19 +1843,19 @@ fun HelpAndSuggestionCard() {
                         text = "Help & Suggestions",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = Color(0xFF002B49)
+                        color = Color(0xFF0F172A)
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFFE3F2FD)
+                    color = Color(0xFFE0F2FE)
                 ) {
                     Text(
                         text = "Support",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1976D2),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        color = Color(0xFF0284C7),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -1699,8 +1864,8 @@ fun HelpAndSuggestionCard() {
             Text(
                 text = "Have questions, feedback, or feature ideas? Send your thoughts directly.",
                 fontSize = 12.sp,
-                color = Color.Gray,
-                maxLines = 1
+                color = Color(0xFF64748B),
+                maxLines = 2
             )
 
             // Line 3: Direct Email Action
@@ -1741,8 +1906,9 @@ private fun SmartMathCalculationBoxHome() {
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()

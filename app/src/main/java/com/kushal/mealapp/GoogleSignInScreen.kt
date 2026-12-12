@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,9 @@ fun GoogleSignInScreenContent(
     var restoring by remember { mutableStateOf(false) }
     var isBackingUp by remember { mutableStateOf(false) }
     var autoSyncEnabled by remember { mutableStateOf(DriveBackupManager.isAutoSyncEnabled(context)) }
+    var isProUser by remember { mutableStateOf(DriveBackupManager.isProUser(context)) }
+    var expenseMonthsCount by remember { mutableStateOf(0) }
+    var requiresProForBackup by remember { mutableStateOf(false) }
 
     val activeAccount = account ?: GoogleSignIn.getLastSignedInAccount(context)
     val firebaseUser = remember(activeAccount) { FirebaseAuth.getInstance().currentUser }
@@ -83,6 +87,21 @@ fun GoogleSignInScreenContent(
         ?: firebaseUser?.displayName?.takeIf { it.isNotBlank() }
         ?: userEmail
         ?: "Guest"
+
+    LaunchedEffect(activeAccount) {
+        isProUser = DriveBackupManager.isProUser(context)
+        expenseMonthsCount = DriveBackupManager.getExpenseMonthsCount(context)
+        requiresProForBackup = !isProUser && expenseMonthsCount >= 3
+    }
+
+    fun redirectToProSubscription() {
+        Toast.makeText(
+            context,
+            "3+ months of My Expenses records reached. Upgrade to PRO for Drive Backup! 🚀",
+            Toast.LENGTH_LONG
+        ).show()
+        context.startActivity(Intent(context, ProBillingActivity::class.java))
+    }
 
     val surfaceColor = MaterialTheme.colorScheme.surface
     val primary = MaterialTheme.colorScheme.primary
@@ -189,16 +208,58 @@ fun GoogleSignInScreenContent(
                                     )
                                 }
                                 Switch(
-                                    checked = autoSyncEnabled,
+                                    checked = autoSyncEnabled && !requiresProForBackup,
                                     onCheckedChange = { enabled ->
-                                        autoSyncEnabled = enabled
-                                        DriveBackupManager.setAutoSyncEnabled(context, enabled)
-                                        Toast.makeText(
-                                            context,
-                                            if (enabled) "Auto-Sync Enabled ⚡" else "Auto-Sync Disabled ⏸️",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        if (enabled) {
+                                            scope.launch {
+                                                val needsPro = DriveBackupManager.requiresProForExpensesBackup(context)
+                                                requiresProForBackup = needsPro
+                                                if (needsPro) {
+                                                    autoSyncEnabled = false
+                                                    DriveBackupManager.setAutoSyncEnabled(context, false)
+                                                    redirectToProSubscription()
+                                                } else {
+                                                    autoSyncEnabled = true
+                                                    DriveBackupManager.setAutoSyncEnabled(context, true)
+                                                    Toast.makeText(context, "Auto-Sync Enabled ⚡", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        } else {
+                                            autoSyncEnabled = false
+                                            DriveBackupManager.setAutoSyncEnabled(context, false)
+                                            Toast.makeText(context, "Auto-Sync Disabled ⏸️", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
+                                )
+                            }
+                        }
+
+                        if (requiresProForBackup) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))
+                            ) {
+                                Text(
+                                    text = "🌟 Trial Ended (3+ months of My Expenses). Upgrade to PRO to continue Drive Backup.",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFE65100),
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else if (!isProUser) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))
+                            ) {
+                                Text(
+                                    text = "🆓 Trial Active ($expenseMonthsCount/3 months of My Expenses) — Free Drive Backup up to 3 months.",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF1565C0),
+                                    modifier = Modifier.padding(12.dp)
                                 )
                             }
                         }
@@ -224,6 +285,12 @@ fun GoogleSignInScreenContent(
                         Button(
                             onClick = {
                                 scope.launch {
+                                    val needsPro = DriveBackupManager.requiresProForExpensesBackup(context)
+                                    requiresProForBackup = needsPro
+                                    if (needsPro) {
+                                        redirectToProSubscription()
+                                        return@launch
+                                    }
                                     isBackingUp = true
                                     try {
                                         DriveBackupManager.uploadDatabaseToDrive(activeAccount!!, context)
@@ -245,7 +312,9 @@ fun GoogleSignInScreenContent(
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (requiresProForBackup) Color(0xFFFF8F00) else Color(0xFF4CAF50)
+                            ),
                             enabled = !isBackingUp
                         ) {
                             if (isBackingUp) {
@@ -259,7 +328,13 @@ fun GoogleSignInScreenContent(
                             } else {
                                 Icon(Icons.Default.CloudUpload, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Backup to Drive")
+                                Text(
+                                    when {
+                                        requiresProForBackup -> "Upgrade to PRO for Backup"
+                                        !isProUser -> "Backup to Drive (Trial)"
+                                        else -> "Backup to Drive"
+                                    }
+                                )
                             }
                         }
 
