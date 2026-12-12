@@ -9,6 +9,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.*
@@ -38,10 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kushal.mealapp.BannerAdView
@@ -92,8 +98,11 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
     val defaultTags = listOf("General", "Personal", "Work", "Urgent", "Finance", "Ideas")
     val allAvailableTags by remember(allNotes) {
         derivedStateOf {
-            val customFromDb = allNotes.map { parseNoteDesign(it.tag).cleanTag }
-                .filter { it.isNotBlank() && it !in defaultTags }.distinct()
+            val customFromDb = allNotes.asSequence()
+                .map { parseNoteDesign(it.tag).cleanTag }
+                .filter { it.isNotBlank() && (it !in defaultTags) }
+                .distinct()
+                .toList()
             listOf("All") + defaultTags + customFromDb
         }
     }
@@ -391,6 +400,12 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                             },
                             onSetReminder = {
                                 noteForReminder = note
+                            },
+                            onToggleCheckbox = { lineIndex ->
+                                val updatedContent = toggleCheckboxInContent(note.content, lineIndex)
+                                if (updatedContent != note.content) {
+                                    viewModel.updateSmartNote(note.copy(content = updatedContent), context)
+                                }
                             }
                         )
                     }
@@ -465,6 +480,21 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
             SetReminderDialog(
                 note = note,
                 dateFormat = dateFormat,
+                onReminderSaved = { reminderMillis, repeatMode ->
+                    val currentDesign = parseNoteDesign(note.tag)
+                    val updatedTag = encodeNoteDesign(
+                        tag = currentDesign.cleanTag,
+                        themeIdx = currentDesign.themeIdx,
+                        fontIdx = currentDesign.fontIdx,
+                        textColorIdx = currentDesign.textColorIdx,
+                        hasReminder = true,
+                        fontSizeIdx = currentDesign.fontSizeIdx,
+                        reminderDateMillis = reminderMillis,
+                        repeatMode = repeatMode
+                    )
+                    viewModel.updateSmartNote(note.copy(tag = updatedTag), context)
+                    Toast.makeText(context, "Reminder saved & synced ✅", Toast.LENGTH_SHORT).show()
+                },
                 onDismiss = { noteForReminder = null }
             )
         }
@@ -481,12 +511,14 @@ data class NoteDesignConfig(
     val fontIdx: Int,
     val textColorIdx: Int,
     val hasReminder: Boolean,
-    val fontSizeIdx: Int
+    val fontSizeIdx: Int,
+    val reminderDateMillis: Long = 0L,
+    val repeatMode: String = "One-Time"
 )
 
 fun parseNoteDesign(rawTag: String): NoteDesignConfig {
     if (!rawTag.contains("|")) {
-        return NoteDesignConfig(rawTag.ifBlank { "General" }, 0, 0, 0, false, 1)
+        return NoteDesignConfig(rawTag.ifBlank { "General" }, 0, 0, 0, false, 1, 0L, "One-Time")
     }
 
     val parts = rawTag.split("|")
@@ -497,6 +529,8 @@ fun parseNoteDesign(rawTag: String): NoteDesignConfig {
     var textColor = 0
     var hasReminder = false
     var fontSize = 1 // Default 1 = Regular 14sp
+    var reminderDateMillis = 0L
+    var repeatMode = "One-Time"
 
     parts.drop(1).forEach { part ->
         val kv = part.split(":")
@@ -507,11 +541,13 @@ fun parseNoteDesign(rawTag: String): NoteDesignConfig {
                 "text" -> textColor = kv[1].toIntOrNull() ?: 0
                 "rem" -> hasReminder = kv[1] == "1" || kv[1].equals("true", ignoreCase = true)
                 "size" -> fontSize = kv[1].toIntOrNull() ?: 1
+                "remdate" -> reminderDateMillis = kv[1].toLongOrNull() ?: 0L
+                "remrepeat" -> repeatMode = kv[1].ifBlank { "One-Time" }
             }
         }
     }
 
-    return NoteDesignConfig(cleanTag, theme, font, textColor, hasReminder, fontSize)
+    return NoteDesignConfig(cleanTag, theme, font, textColor, hasReminder, fontSize, reminderDateMillis, repeatMode)
 }
 
 fun encodeNoteDesign(
@@ -520,10 +556,14 @@ fun encodeNoteDesign(
     fontIdx: Int,
     textColorIdx: Int,
     hasReminder: Boolean,
-    fontSizeIdx: Int = 1
+    fontSizeIdx: Int = 1,
+    reminderDateMillis: Long = 0L,
+    repeatMode: String = "One-Time"
 ): String {
     val remFlag = if (hasReminder) "1" else "0"
-    return "${tag.trim()}|theme:$themeIdx|font:$fontIdx|text:$textColorIdx|rem:$remFlag|size:$fontSizeIdx"
+    val remDatePart = if (hasReminder && reminderDateMillis > 0L) "|remDate:$reminderDateMillis" else ""
+    val remRepeatPart = if (hasReminder) "|remRepeat:${repeatMode.ifBlank { "One-Time" }}" else ""
+    return "${tag.trim()}|theme:$themeIdx|font:$fontIdx|text:$textColorIdx|rem:$remFlag|size:$fontSizeIdx$remDatePart$remRepeatPart"
 }
 
 data class NotePalette(
@@ -569,6 +609,149 @@ val fontSizesList = listOf(
     Pair(23.sp, 20.sp) to "XL 🔠"
 )
 
+data class FormattedLine(
+    val type: LineType,
+    val text: String,
+    val isChecked: Boolean = false,
+    val number: Int = 1,
+    val lineIndex: Int = 0
+)
+
+enum class LineType {
+    PLAIN,
+    BULLET,
+    SQUARE,
+    CHECKBOX,
+    NUMBERED
+}
+
+fun toggleCheckboxInContent(rawContent: String, lineIndex: Int): String {
+    val lines = rawContent.split("\n").toMutableList()
+    if (lineIndex !in lines.indices) return rawContent
+    val line = lines[lineIndex]
+    val leadingWhitespace = line.takeWhile { it.isWhitespace() }
+    val trimmed = line.trim()
+    val updatedTrimmed = when {
+        trimmed.startsWith("[x]", ignoreCase = true) -> "[ ]" + trimmed.drop(3)
+        trimmed.startsWith("[ ]") -> "[x]" + trimmed.drop(3)
+        else -> trimmed
+    }
+    lines[lineIndex] = leadingWhitespace + updatedTrimmed
+    return lines.joinToString("\n")
+}
+
+fun parseFormattedContent(rawContent: String): List<FormattedLine> {
+    if (rawContent.isBlank()) return emptyList()
+
+    val lines = rawContent.split("\n")
+    var numberCounter = 1
+
+    return lines.mapIndexed { index, line ->
+        val trimmed = line.trim()
+        when {
+            trimmed.startsWith("[ ]") || trimmed.startsWith("[x]", ignoreCase = true) -> {
+                val isChecked = trimmed.startsWith("[x]", ignoreCase = true)
+                val text = trimmed.drop(3).trim()
+                FormattedLine(LineType.CHECKBOX, text, isChecked = isChecked, lineIndex = index)
+            }
+            trimmed.startsWith("■ ") || trimmed.startsWith("▪ ") || trimmed.startsWith("▫ ") -> {
+                val text = trimmed.drop(2).trim()
+                FormattedLine(LineType.SQUARE, text, lineIndex = index)
+            }
+            trimmed.startsWith("• ") || trimmed.startsWith("* ") || trimmed.startsWith("- ") -> {
+                val text = trimmed.drop(2).trim()
+                FormattedLine(LineType.BULLET, text, lineIndex = index)
+            }
+            trimmed.matches(Regex("^\\d+[.)]\\s+.*")) -> {
+                val text = trimmed.replaceFirst(Regex("^\\d+[.)]\\s+"), "").trim()
+                val num = trimmed.findAnyOf(listOf(".", ")"))?.let { (idx, _) ->
+                    trimmed.substring(0, idx).toIntOrNull()
+                } ?: numberCounter
+                numberCounter = num + 1
+                FormattedLine(LineType.NUMBERED, text, number = num, lineIndex = index)
+            }
+            else -> {
+                numberCounter = 1
+                FormattedLine(LineType.PLAIN, line, lineIndex = index)
+            }
+        }
+    }
+}
+
+@Composable
+fun NoteContentFormatted(
+    rawContent: String,
+    bodyFontSize: TextUnit,
+    bodyColor: Color,
+    fontFamily: FontFamily,
+    maxHeight: Dp = 240.dp,
+    onToggleCheckbox: (Int) -> Unit = {}
+) {
+    val formattedLines = remember(rawContent) { parseFormattedContent(rawContent) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            formattedLines.forEach { line ->
+                val isCheckbox = line.type == LineType.CHECKBOX
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isCheckbox) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onToggleCheckbox(line.lineIndex) }
+                                    .padding(vertical = 2.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    when (line.type) {
+                        LineType.CHECKBOX -> {
+                            Text(
+                                text = if (line.isChecked) "☑ " else "☐ ",
+                                fontSize = bodyFontSize,
+                                fontWeight = FontWeight.Bold,
+                                color = if (line.isChecked) Color(0xFF2E7D32) else bodyColor,
+                                fontFamily = fontFamily
+                            )
+                            Text(
+                                text = line.text,
+                                fontSize = bodyFontSize,
+                                color = if (line.isChecked) Color.Gray else bodyColor,
+                                textDecoration = if (line.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+                                fontFamily = fontFamily
+                            )
+                        }
+                        LineType.BULLET -> {
+                            Text("• ", fontSize = bodyFontSize, fontWeight = FontWeight.Bold, color = bodyColor, fontFamily = fontFamily)
+                            Text(line.text, fontSize = bodyFontSize, color = bodyColor, fontFamily = fontFamily)
+                        }
+                        LineType.SQUARE -> {
+                            Text("▪ ", fontSize = bodyFontSize, fontWeight = FontWeight.Bold, color = bodyColor, fontFamily = fontFamily)
+                            Text(line.text, fontSize = bodyFontSize, color = bodyColor, fontFamily = fontFamily)
+                        }
+                        LineType.NUMBERED -> {
+                            Text("${line.number}. ", fontSize = bodyFontSize, fontWeight = FontWeight.Bold, color = bodyColor, fontFamily = fontFamily)
+                            Text(line.text, fontSize = bodyFontSize, color = bodyColor, fontFamily = fontFamily)
+                        }
+                        LineType.PLAIN -> {
+                            Text(line.text, fontSize = bodyFontSize, color = bodyColor, fontFamily = fontFamily)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // --- Note Card Item Component ---
 
 @Composable
@@ -578,7 +761,8 @@ fun NoteCard(
     globalFontScale: Float = 1.0f,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onSetReminder: () -> Unit
+    onSetReminder: () -> Unit,
+    onToggleCheckbox: (Int) -> Unit = {}
 ) {
     val design = remember(note.tag) { parseNoteDesign(note.tag) }
     val palette = cardThemes.getOrElse(design.themeIdx) { cardThemes[0] }
@@ -592,6 +776,8 @@ fun NoteCard(
     val titleColor = if (customTextColor != Color.Unspecified) customTextColor else palette.defaultTitleColor
     val bodyColor = if (customTextColor != Color.Unspecified) customTextColor else if (palette.cardBg == Color(0xFF1E293B)) Color(0xFFE2E8F0) else Color(0xFF263238)
 
+    var isMaximized by remember(note.id) { mutableStateOf(false) }
+
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = palette.cardBg),
@@ -599,7 +785,11 @@ fun NoteCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .animateContentSize()
+        ) {
             // Header Row: Tag Badge & Action Icons
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -632,6 +822,17 @@ fun NoteCard(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(
+                        onClick = { isMaximized = !isMaximized },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isMaximized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isMaximized) "Minimize Note" else "Maximize Note",
+                            tint = titleColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit Note", tint = titleColor, modifier = Modifier.size(18.dp))
                     }
@@ -654,14 +855,14 @@ fun NoteCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Note Content
-            Text(
-                text = note.content,
-                fontSize = bodyFontSize,
-                color = bodyColor,
+            // Note Content (Formatted, Minimizable/Maximizable & Scrollable)
+            NoteContentFormatted(
+                rawContent = note.content,
+                bodyFontSize = bodyFontSize,
+                bodyColor = bodyColor,
                 fontFamily = fontFamily,
-                maxLines = 6,
-                overflow = TextOverflow.Ellipsis
+                maxHeight = if (isMaximized) 420.dp else 110.dp,
+                onToggleCheckbox = onToggleCheckbox
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -683,18 +884,33 @@ fun NoteCard(
                 )
 
                 if (design.hasReminder) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val reminderLabel = if (design.reminderDateMillis > 0L) {
+                        val remDateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(design.reminderDateMillis))
+                        val remTimeStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(design.reminderDateMillis))
+                        val freq = design.repeatMode.ifBlank { "One-Time" }
+                        if (freq == "One-Time") {
+                            "⏰ $remDateStr at $remTimeStr • One-Time"
+                        } else {
+                            "⏰ $freq at $remTimeStr • From $remDateStr"
+                        }
+                    } else {
+                        "⏰ Reminder Active"
+                    }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = titleColor.copy(alpha = 0.15f),
                         border = BorderStroke(0.5.dp, titleColor.copy(alpha = 0.3f)),
-                        modifier = Modifier.clickable { onSetReminder() }
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clickable { onSetReminder() }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "⏰ Reminder Active",
+                                text = reminderLabel,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = titleColor,
@@ -723,24 +939,33 @@ fun AddEditNoteDialog(
     val initialDesign = remember(initialNote) { parseNoteDesign(initialNote?.tag ?: "") }
 
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
-    var content by remember { mutableStateOf(initialNote?.content ?: "") }
+    var contentValue by remember { mutableStateOf(TextFieldValue(initialNote?.content ?: "")) }
+    val content = contentValue.text
     var selectedTag by remember { mutableStateOf(initialDesign.cleanTag) }
     var customTag by remember { mutableStateOf("") }
 
-    var selectedThemeIdx by remember { mutableStateOf(initialDesign.themeIdx) }
-    var selectedFontIdx by remember { mutableStateOf(initialDesign.fontIdx) }
-    var selectedTextColorIdx by remember { mutableStateOf(initialDesign.textColorIdx) }
-    var selectedFontSizeIdx by remember { mutableStateOf(initialDesign.fontSizeIdx) }
+    var selectedThemeIdx by remember { mutableIntStateOf(initialDesign.themeIdx) }
+    var selectedFontIdx by remember { mutableIntStateOf(initialDesign.fontIdx) }
+    var selectedTextColorIdx by remember { mutableIntStateOf(initialDesign.textColorIdx) }
+    var selectedFontSizeIdx by remember { mutableIntStateOf(initialDesign.fontSizeIdx) }
 
     var selectedDate by remember { mutableStateOf(initialNote?.date ?: Date()) }
     var dateText by remember { mutableStateOf(dateFormat.format(selectedDate)) }
 
-    val currentCal = remember { Calendar.getInstance() }
+    val initialReminderCal = remember(initialNote, initialDesign.reminderDateMillis) {
+        Calendar.getInstance().apply {
+            when {
+                initialDesign.reminderDateMillis > 0L -> timeInMillis = initialDesign.reminderDateMillis
+                initialNote != null -> time = initialNote.date
+            }
+        }
+    }
+    var reminderDate by remember { mutableStateOf(initialReminderCal.time) }
     var isReminderEnabled by remember { mutableStateOf(initialDesign.hasReminder) }
-    var reminderHourText by remember { mutableStateOf((currentCal.get(Calendar.HOUR_OF_DAY) % 12).let { if (it == 0) 12 else it }.toString()) }
-    var reminderMinuteText by remember { mutableStateOf(String.format(Locale.getDefault(), "%02d", currentCal.get(Calendar.MINUTE))) }
-    var reminderIsPm by remember { mutableStateOf(currentCal.get(Calendar.AM_PM) == Calendar.PM) }
-    var reminderRepeatMode by remember { mutableStateOf("One-Time") }
+    var reminderHourText by remember { mutableStateOf((initialReminderCal.get(Calendar.HOUR_OF_DAY) % 12).let { if (it == 0) 12 else it }.toString()) }
+    var reminderMinuteText by remember { mutableStateOf(String.format(Locale.getDefault(), "%02d", initialReminderCal.get(Calendar.MINUTE))) }
+    var reminderIsPm by remember { mutableStateOf(initialReminderCal.get(Calendar.AM_PM) == Calendar.PM) }
+    var reminderRepeatMode by remember { mutableStateOf(initialDesign.repeatMode) }
     var isFlashAlert by remember { mutableStateOf(true) }
 
     val isCustomTag = selectedTag == "Custom"
@@ -773,10 +998,42 @@ fun AddEditNoteDialog(
                     shape = RoundedCornerShape(10.dp)
                 )
 
+                // Format Shortcut Toolbar
+                Text("Format Shortcuts:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { contentValue = insertFormatPrefix(contentValue, "• ") },
+                        label = { Text("• Bullet", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { contentValue = insertFormatPrefix(contentValue, "▪ ") },
+                        label = { Text("▪ Square", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { contentValue = insertFormatPrefix(contentValue, "1. ") },
+                        label = { Text("1. Number", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { contentValue = insertFormatPrefix(contentValue, "[ ] ") },
+                        label = { Text("[ ] Checkbox", fontSize = 11.sp) }
+                    )
+                }
+
                 // Content Field
                 OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it },
+                    value = contentValue,
+                    onValueChange = { newValue ->
+                        contentValue = handleNoteContentEnter(contentValue, newValue)
+                    },
                     label = { Text("Note Details / Content") },
                     minLines = 3,
                     maxLines = 6,
@@ -1027,6 +1284,28 @@ fun AddEditNoteDialog(
                                 }
                             }
 
+                            Text("Reminder Date", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+                            OutlinedButton(
+                                onClick = {
+                                    val cal = Calendar.getInstance().apply { time = reminderDate }
+                                    android.app.DatePickerDialog(
+                                        context,
+                                        { _, year, month, dayOfMonth ->
+                                            reminderDate = Calendar.getInstance().apply { set(year, month, dayOfMonth) }.time
+                                        },
+                                        cal.get(Calendar.YEAR),
+                                        cal.get(Calendar.MONTH),
+                                        cal.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(Icons.Default.DateRange, contentDescription = "Select Reminder Date", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Date: ${dateFormat.format(reminderDate)}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+
                             Text("Alarm Time (Hour : Min)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1078,6 +1357,18 @@ fun AddEditNoteDialog(
                                     )
                                 }
                             }
+                            Text(
+                                text = formatReminderScheduleSummary(
+                                    date = reminderDate,
+                                    hourText = reminderHourText,
+                                    minuteText = reminderMinuteText,
+                                    isPm = reminderIsPm,
+                                    repeatMode = reminderRepeatMode
+                                ),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF0D47A1)
+                            )
                         }
                     }
                 }
@@ -1091,7 +1382,7 @@ fun AddEditNoteDialog(
                         return@Button
                     }
                     val baseTag = if (isCustomTag) customTag.trim().ifBlank { "General" } else selectedTag
-                    val finalEncodedTag = encodeNoteDesign(baseTag, selectedThemeIdx, selectedFontIdx, selectedTextColorIdx, isReminderEnabled, selectedFontSizeIdx)
+                    var reminderMillisToSave = 0L
 
                     if (isReminderEnabled) {
                         val hour = reminderHourText.toIntOrNull() ?: 9
@@ -1101,7 +1392,7 @@ fun AddEditNoteDialog(
                         if (reminderIsPm) hour24 += 12
 
                         val triggerCal = Calendar.getInstance().apply {
-                            time = selectedDate
+                            time = reminderDate
                             set(Calendar.HOUR_OF_DAY, hour24)
                             set(Calendar.MINUTE, minute)
                             set(Calendar.SECOND, 0)
@@ -1111,6 +1402,8 @@ fun AddEditNoteDialog(
                         if (triggerCal.timeInMillis <= System.currentTimeMillis()) {
                             triggerCal.add(Calendar.DAY_OF_YEAR, 1)
                         }
+
+                        reminderMillisToSave = triggerCal.timeInMillis
 
                         val repeatHours = when (reminderRepeatMode) {
                             "1 Hour" -> 1
@@ -1132,6 +1425,17 @@ fun AddEditNoteDialog(
                         )
                     }
 
+                    val finalEncodedTag = encodeNoteDesign(
+                        baseTag,
+                        selectedThemeIdx,
+                        selectedFontIdx,
+                        selectedTextColorIdx,
+                        isReminderEnabled,
+                        selectedFontSizeIdx,
+                        reminderMillisToSave,
+                        reminderRepeatMode
+                    )
+
                     onSave(title.trim(), content.trim(), finalEncodedTag, selectedDate)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
@@ -1149,24 +1453,126 @@ fun AddEditNoteDialog(
     )
 }
 
+private fun insertFormatPrefix(current: TextFieldValue, prefix: String): TextFieldValue {
+    val text = current.text
+    val insertion = if (text.isEmpty() || text.endsWith("\n")) prefix else "\n$prefix"
+    val updated = text + insertion
+    return TextFieldValue(
+        text = updated,
+        selection = TextRange(updated.length)
+    )
+}
+
+private fun handleNoteContentEnter(oldValue: TextFieldValue, newValue: TextFieldValue): TextFieldValue {
+    if (!newValue.selection.collapsed || newValue.text.length <= oldValue.text.length) {
+        return newValue
+    }
+    val cursor = newValue.selection.start
+    if (cursor <= 0 || newValue.text[cursor - 1] != '\n') {
+        return newValue
+    }
+    if (newValue.text.count { it == '\n' } <= oldValue.text.count { it == '\n' }) {
+        return newValue
+    }
+
+    val prevLineStart = if (cursor >= 2) newValue.text.lastIndexOf('\n', cursor - 2) + 1 else 0
+    val prevLine = newValue.text.substring(prevLineStart, cursor - 1)
+    val leadingSpaces = prevLine.takeWhile { it == ' ' || it == '\t' }
+    val trimmed = prevLine.trimStart()
+
+    val nextPrefix: String?
+    val isEmptyItem: Boolean
+
+    when {
+        trimmed.startsWith("[ ] ") || trimmed.startsWith("[x] ", ignoreCase = true) ||
+            trimmed == "[ ]" || trimmed.equals("[x]", ignoreCase = true) -> {
+            isEmptyItem = trimmed.drop(3).isBlank()
+            nextPrefix = "$leadingSpaces[ ] "
+        }
+        trimmed.startsWith("▪ ") || trimmed.startsWith("■ ") || trimmed.startsWith("▫ ") -> {
+            isEmptyItem = trimmed.drop(1).isBlank()
+            nextPrefix = "$leadingSpaces${trimmed.first()} "
+        }
+        trimmed.startsWith("• ") || trimmed.startsWith("* ") || trimmed.startsWith("- ") -> {
+            isEmptyItem = trimmed.drop(1).isBlank()
+            nextPrefix = "$leadingSpaces${trimmed.first()} "
+        }
+        else -> {
+            val match = Regex("^(\\d+)([.)])\\s*(.*)").matchEntire(trimmed)
+            if (match != null) {
+                val num = match.groupValues[1].toIntOrNull()
+                val sep = match.groupValues[2]
+                isEmptyItem = match.groupValues[3].isBlank()
+                nextPrefix = if (num != null) "$leadingSpaces${num + 1}$sep " else null
+            } else {
+                isEmptyItem = false
+                nextPrefix = null
+            }
+        }
+    }
+
+    if (nextPrefix == null) return newValue
+
+    return if (isEmptyItem) {
+        val cleanedText = newValue.text.removeRange(prevLineStart, cursor)
+        TextFieldValue(
+            text = cleanedText,
+            selection = TextRange(prevLineStart)
+        )
+    } else {
+        val updatedText = newValue.text.substring(0, cursor) + nextPrefix + newValue.text.substring(cursor)
+        TextFieldValue(
+            text = updatedText,
+            selection = TextRange(cursor + nextPrefix.length)
+        )
+    }
+}
+
+private fun formatReminderScheduleSummary(
+    date: Date,
+    hourText: String,
+    minuteText: String,
+    isPm: Boolean,
+    repeatMode: String
+): String {
+    val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(date)
+    val hour = (hourText.toIntOrNull() ?: 9).coerceIn(1, 12)
+    val minute = (minuteText.toIntOrNull() ?: 0).coerceIn(0, 59)
+    val amPm = if (isPm) "PM" else "AM"
+    val timeStr = String.format(Locale.getDefault(), "%02d:%02d %s", hour, minute, amPm)
+    return if (repeatMode == "One-Time") {
+        "⏰ Will remind once on $dateStr at $timeStr"
+    } else {
+        "⏰ Will remind $repeatMode at $timeStr from $dateStr"
+    }
+}
+
+
 // --- Set Reminder & Alarm Dialog Component ---
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SetReminderDialog(
     note: SmartNote,
     dateFormat: SimpleDateFormat,
+    onReminderSaved: (reminderDateMillis: Long, repeatMode: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
 
-    val currentCal = Calendar.getInstance()
-    var selectedDate by remember { mutableStateOf(Date()) }
+    val design = remember(note) { parseNoteDesign(note.tag) }
+    val currentCal = remember(design.reminderDateMillis) {
+        Calendar.getInstance().apply {
+            if (design.reminderDateMillis > 0L) {
+                timeInMillis = design.reminderDateMillis
+            }
+        }
+    }
+    var selectedDate by remember { mutableStateOf(currentCal.time) }
     var hourText by remember { mutableStateOf((currentCal.get(Calendar.HOUR_OF_DAY) % 12).let { if (it == 0) 12 else it }.toString()) }
-    var minuteText by remember { mutableStateOf(String.format("%02d", currentCal.get(Calendar.MINUTE))) }
+    var minuteText by remember { mutableStateOf(String.format(Locale.getDefault(), "%02d", currentCal.get(Calendar.MINUTE))) }
     var isPm by remember { mutableStateOf(currentCal.get(Calendar.AM_PM) == Calendar.PM) }
 
-    var repeatMode by remember { mutableStateOf("One-Time") } // "One-Time", "1 Hour", "6 Hours", "12 Hours", "Daily"
+    var repeatMode by remember { mutableStateOf(design.repeatMode) } // "One-Time", "1 Hour", "6 Hours", "12 Hours", "Daily"
     var isFlashAlert by remember { mutableStateOf(true) }
 
     fun showDatePicker() {
@@ -1319,6 +1725,19 @@ fun SetReminderDialog(
                     }
                 }
 
+                Text(
+                    text = formatReminderScheduleSummary(
+                        date = selectedDate,
+                        hourText = hourText,
+                        minuteText = minuteText,
+                        isPm = isPm,
+                        repeatMode = repeatMode
+                    ),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF0D47A1)
+                )
+
                 // Flash Notification Alert Switch
                 Row(
                     modifier = Modifier
@@ -1376,6 +1795,7 @@ fun SetReminderDialog(
                         isFlashAlert = isFlashAlert,
                         repeatIntervalHours = repeatHours
                     )
+                    onReminderSaved(triggerCal.timeInMillis, repeatMode)
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
@@ -1390,3 +1810,4 @@ fun SetReminderDialog(
         }
     )
 }
+

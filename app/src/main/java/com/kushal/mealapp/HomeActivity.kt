@@ -23,6 +23,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -103,6 +105,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -1721,9 +1725,19 @@ fun HelpAndSuggestionCard() {
 private fun SmartMathCalculationBoxHome() {
     var mathInput by remember { mutableStateOf("") }
     var showKeypad by remember { mutableStateOf(false) }
+    var isFullScreen by remember { mutableStateOf(false) }
 
     val evalResult = remember(mathInput) {
         if (mathInput.isBlank()) null else database.evaluateMathExpression(mathInput)
+    }
+
+    if (isFullScreen) {
+        FullScreenSmartCalculatorDialog(
+            mathInput = mathInput,
+            evalResult = evalResult,
+            onInputChange = { mathInput = it },
+            onMinimize = { isFullScreen = false }
+        )
     }
 
     Card(
@@ -1751,6 +1765,20 @@ private fun SmartMathCalculationBoxHome() {
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFE3F2FD),
+                        modifier = Modifier.clickable { isFullScreen = true }
+                    ) {
+                        Text(
+                            text = "⛶ Full",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1565C0),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+
                     Text(
                         text = if (showKeypad) "⌨️ Keypad ▴" else "⌨️ Keypad ▾",
                         fontSize = 11.sp,
@@ -1800,12 +1828,11 @@ private fun SmartMathCalculationBoxHome() {
                     color = if (evalResult != null) Color(0xFF2E7D32) else Color(0xFF1565C0)
                 ) {
                     Text(
-                        text = if (evalResult != null) {
-                            "= ${database.formatCurrency(evalResult)}"
-                        } else if (mathInput.isNotBlank()) {
-                            "Err"
-                        } else {
-                            "= Result"
+                        text = when {
+                            evalResult != null -> "= ${database.formatCurrency(evalResult)}"
+                            isIncompleteMathExpression(mathInput) -> "= ..."
+                            mathInput.isNotBlank() -> "Err"
+                            else -> "= Result"
                         },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -1890,3 +1917,222 @@ private fun SmartMathKeypadHome(
         }
     }
 }
+
+@Composable
+private fun FullScreenSmartCalculatorDialog(
+    mathInput: String,
+    evalResult: Double?,
+    onInputChange: (String) -> Unit,
+    onMinimize: () -> Unit
+) {
+    val rows = listOf(
+        listOf("C", "⌫", "(", ")", "÷"),
+        listOf("7", "8", "9", "×"),
+        listOf("4", "5", "6", "-"),
+        listOf("1", "2", "3", "+"),
+        listOf("%", "0", ".", "=")
+    )
+
+    Dialog(
+        onDismissRequest = onMinimize,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+            color = Color(0xFFF4F6F9)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("🤖 ", fontSize = 20.sp)
+                        Text(
+                            text = "Smart AI Calculator",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFE3F2FD),
+                        modifier = Modifier.clickable { onMinimize() }
+                    ) {
+                        Text(
+                            text = "✕ Minimize",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1565C0),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                // Display Card
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = mathInput.ifBlank { "0" },
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (mathInput.isBlank()) Color.LightGray else Color(0xFF263238),
+                                textAlign = TextAlign.End,
+                                maxLines = 1
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = Color(0xFFECEFF1))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val isIncomplete = isIncompleteMathExpression(mathInput)
+                        Text(
+                            text = when {
+                                evalResult != null -> "= ${database.formatCurrency(evalResult)}"
+                                isIncomplete -> "..."
+                                mathInput.isNotBlank() -> "Invalid expression"
+                                else -> "= 0"
+                            },
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = when {
+                                evalResult != null -> Color(0xFF2E7D32)
+                                isIncomplete -> Color(0xFF90A4AE)
+                                mathInput.isNotBlank() -> Color(0xFFD32F2F)
+                                else -> Color(0xFF90A4AE)
+                            },
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Normal Calculator Keypad
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rows.forEach { row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            row.forEach { key ->
+                                val isEquals = key == "="
+                                val isClear = key == "C"
+                                val isBackspace = key == "⌫"
+                                val isOperator = key in listOf("÷", "×", "-", "+", "%")
+                                val isParen = key in listOf("(", ")")
+
+                                val btnBg = when {
+                                    isEquals -> Color(0xFF2E7D32)
+                                    isClear -> Color(0xFFD32F2F)
+                                    isBackspace -> Color(0xFFFFEBEE)
+                                    isOperator -> Color(0xFFE3F2FD)
+                                    isParen -> Color(0xFFF3E5F5)
+                                    else -> Color.White
+                                }
+                                val btnTextColor = when {
+                                    isEquals || isClear -> Color.White
+                                    isBackspace -> Color(0xFFD32F2F)
+                                    isOperator -> Color(0xFF1565C0)
+                                    isParen -> Color(0xFF7B1FA2)
+                                    else -> Color(0xFF002B49)
+                                }
+                                val fontSize = when {
+                                    isEquals -> 30.sp
+                                    isOperator || isClear || isBackspace -> 24.sp
+                                    isParen -> 22.sp
+                                    else -> 26.sp
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = btnBg,
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .clickable {
+                                            when (key) {
+                                                "C" -> onInputChange("")
+                                                "⌫" -> if (mathInput.isNotEmpty()) onInputChange(mathInput.dropLast(1))
+                                                "÷" -> onInputChange("$mathInput/")
+                                                "×" -> onInputChange("$mathInput*")
+                                                "=" -> {
+                                                    if (evalResult != null) {
+                                                        val formatted = if (evalResult % 1.0 == 0.0 &&
+                                                            evalResult <= Long.MAX_VALUE &&
+                                                            evalResult >= Long.MIN_VALUE
+                                                        ) {
+                                                            evalResult.toLong().toString()
+                                                        } else {
+                                                            String.format(java.util.Locale.US, "%.4f", evalResult)
+                                                                .trimEnd('0')
+                                                                .trimEnd('.')
+                                                        }
+                                                        onInputChange(formatted)
+                                                    }
+                                                }
+                                                else -> onInputChange("$mathInput$key")
+                                            }
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = key,
+                                            fontSize = fontSize,
+                                            fontWeight = FontWeight.Bold,
+                                            color = btnTextColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun isIncompleteMathExpression(expr: String): Boolean {
+    val trimmed = expr.trimEnd()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.last() in listOf('+', '-', '*', '/', '(', '.', '%')) return true
+    return trimmed.count { it == '(' } > trimmed.count { it == ')' }
+}
+

@@ -56,6 +56,7 @@ import androidx.core.content.edit
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 
 
@@ -75,7 +76,13 @@ fun GoogleSignInScreenContent(
     var autoSyncEnabled by remember { mutableStateOf(DriveBackupManager.isAutoSyncEnabled(context)) }
 
     val activeAccount = account ?: GoogleSignIn.getLastSignedInAccount(context)
-    val userName = activeAccount?.displayName ?: "Guest"
+    val firebaseUser = remember(activeAccount) { FirebaseAuth.getInstance().currentUser }
+    val userEmail = activeAccount?.email?.takeIf { it.isNotBlank() }
+        ?: firebaseUser?.email?.takeIf { it.isNotBlank() }
+    val userName = activeAccount?.displayName?.takeIf { it.isNotBlank() }
+        ?: firebaseUser?.displayName?.takeIf { it.isNotBlank() }
+        ?: userEmail
+        ?: "Guest"
 
     val surfaceColor = MaterialTheme.colorScheme.surface
     val primary = MaterialTheme.colorScheme.primary
@@ -119,6 +126,15 @@ fun GoogleSignInScreenContent(
                         fontWeight = FontWeight.Bold,
                         color = primary
                     )
+                    if (!userEmail.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = userEmail,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (activeAccount != null) "Your Google account is connected" else "Please sign in to sync your data",

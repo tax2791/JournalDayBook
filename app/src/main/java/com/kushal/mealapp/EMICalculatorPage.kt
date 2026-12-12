@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -132,8 +134,51 @@ data class WeatherData(
     val weatherCondition: String
 )
 
+data class SIPYearly(
+    val year: Int,
+    val invested: Double,
+    val returns: Double,
+    val totalValue: Double
+)
+
+enum class SIPFrequency(val label: String, val periodsPerYear: Int) {
+    DAILY("Daily", 365),
+    WEEKLY("Weekly", 52),
+    FORTNIGHTLY("Fortnightly", 26),
+    MONTHLY("Monthly", 12),
+    QUARTERLY("Quarterly", 4),
+    HALF_YEARLY("Half-Yearly", 2),
+    YEARLY("Yearly", 1)
+}
+
+data class SIPResultData(
+    val totalInvested: Double,
+    val estimatedReturns: Double,
+    val totalValue: Double,
+    val frequencyLabel: String,
+    val totalInstallments: Int,
+    val breakdown: List<SIPYearly>
+)
+
+data class InterestYearly(
+    val year: Int,
+    val simpleTotal: Double,
+    val compoundTotal: Double
+)
+
+data class InterestResultData(
+    val principal: Double,
+    val simpleInterest: Double,
+    val simpleTotal: Double,
+    val compoundInterest: Double,
+    val compoundTotal: Double,
+    val breakdown: List<InterestYearly>
+)
+
 enum class ConverterType(val title: String) {
     EMI("EMI"),
+    SIP("SIP"),
+    INTEREST("Interest (SI & CI)"),
     AGE("Age"),
     FOREX("Forex (FX)"),
     WEATHER("Weather Report"),
@@ -209,6 +254,8 @@ fun EMICalculatorPage(onBack: () -> Unit) {
                 ) { activeTab ->
                     when (activeTab) {
                         ConverterType.EMI -> EMICalculatorContent()
+                        ConverterType.SIP -> SIPCalculatorContent()
+                        ConverterType.INTEREST -> InterestCalculatorContent()
                         ConverterType.AGE -> AgeCalculatorContent()
                         ConverterType.FOREX -> LiveForexConverterContent()
                         ConverterType.WEATHER -> WeatherReportContent()
@@ -1916,4 +1963,604 @@ fun convertTemperature(value: Double, from: String, to: String): Double {
         "Kelvin (K)" -> toCelsius + 273.15
         else -> toCelsius
     }
+}
+
+// --- SIP Calculator ---
+
+@Composable
+fun SIPCalculatorContent() {
+    var investmentAmount by remember { mutableStateOf("") }
+    var annualRate by remember { mutableStateOf("") }
+    var durationYears by remember { mutableStateOf("") }
+    var stepUpPercent by remember { mutableStateOf("") }
+    var selectedFrequency by remember { mutableStateOf(SIPFrequency.MONTHLY) }
+    var resultData by remember { mutableStateOf<SIPResultData?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                elevation = 4.dp,
+                backgroundColor = Color.White,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        "SIP Investment Parameters",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0D47A1)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        "Investment Frequency",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1565C0)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SIPFrequency.values().forEach { freq ->
+                            val selected = selectedFrequency == freq
+                            OutlinedButton(
+                                onClick = {
+                                    selectedFrequency = freq
+                                    if (resultData != null) {
+                                        computeSIP(investmentAmount, annualRate, durationYears, stepUpPercent, freq)?.let {
+                                            resultData = it
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.height(34.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    backgroundColor = if (selected) Color(0xFF1565C0) else Color(0xFFF1F8FE),
+                                    contentColor = if (selected) Color.White else Color(0xFF0D47A1)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(freq.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = investmentAmount,
+                        onValueChange = { investmentAmount = it; errorMessage = null },
+                        label = { Text("${selectedFrequency.label} Investment (₹)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = annualRate,
+                        onValueChange = { annualRate = it; errorMessage = null },
+                        label = { Text("Expected Annual Return (%)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = durationYears,
+                        onValueChange = { durationYears = it; errorMessage = null },
+                        label = { Text("Time Period (Years)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = stepUpPercent,
+                        onValueChange = { stepUpPercent = it; errorMessage = null },
+                        label = { Text("Annual Step-Up % (Optional, default 0)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            val computed = computeSIP(
+                                investmentAmount,
+                                annualRate,
+                                durationYears,
+                                stepUpPercent,
+                                selectedFrequency
+                            )
+                            if (computed != null) {
+                                resultData = computed
+                                errorMessage = null
+                            } else {
+                                errorMessage = "Please enter valid positive numbers (Years 1–60)."
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1565C0))
+                    ) {
+                        Text("Calculate SIP", fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+
+                    if (errorMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(errorMessage!!, color = MaterialTheme.colors.error, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        resultData?.let { data ->
+            item {
+                val animatedTotal by animateFloatAsState(
+                    targetValue = data.totalValue.toFloat(),
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                    label = "SIPTotalAnimation"
+                )
+                val gainPercent = if (data.totalInvested > 0) {
+                    (data.estimatedReturns / data.totalInvested) * 100.0
+                } else 0.0
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = 6.dp,
+                    backgroundColor = Color(0xFF0D47A1)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text("Maturity Value (${data.frequencyLabel} SIP)", color = Color(0xFF90CAF9), fontSize = 13.sp)
+                        Text(
+                            text = "₹${"%.2f".format(animatedTotal)}",
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Divider(color = Color.White.copy(alpha = 0.2f))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        MetricRow("Frequency", "${data.frequencyLabel} (${data.totalInstallments} installments)")
+                        MetricRow("Total Invested", "₹${"%.2f".format(data.totalInvested)}")
+                        MetricRow("Est. Returns", "₹${"%.2f".format(data.estimatedReturns)}")
+                        MetricRow("Wealth Gain", "${"%.1f".format(gainPercent)}%")
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    backgroundColor = Color(0xFF1976D2),
+                    elevation = 2.dp
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Year", modifier = Modifier.weight(0.6f), color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Invested", modifier = Modifier.weight(1.1f), color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Returns", modifier = Modifier.weight(1.1f), color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Total", modifier = Modifier.weight(1.2f), color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            itemsIndexed(data.breakdown) { index, item ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    elevation = 1.dp,
+                    backgroundColor = if (index % 2 == 0) Color(0xFFF1F8FE) else Color.White
+                ) {
+                    Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${item.year}", modifier = Modifier.weight(0.6f), fontSize = 13.sp)
+                        Text("₹${"%.0f".format(item.invested)}", modifier = Modifier.weight(1.1f), fontSize = 13.sp)
+                        Text("₹${"%.0f".format(item.returns)}", modifier = Modifier.weight(1.1f), fontSize = 13.sp, color = Color(0xFF2E7D32))
+                        Text("₹${"%.0f".format(item.totalValue)}", modifier = Modifier.weight(1.2f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun computeSIP(
+    installmentStr: String,
+    rateStr: String,
+    yearsStr: String,
+    stepUpStr: String,
+    frequency: SIPFrequency = SIPFrequency.MONTHLY
+): SIPResultData? {
+    val installment = installmentStr.toDoubleOrNull() ?: return null
+    val rate = rateStr.toDoubleOrNull() ?: return null
+    val years = yearsStr.toIntOrNull() ?: return null
+    val stepUp = if (stepUpStr.isBlank()) 0.0 else (stepUpStr.toDoubleOrNull() ?: return null)
+
+    if (installment <= 0 || rate < 0 || years !in 1..60 || stepUp < 0) return null
+
+    val periodsPerYear = frequency.periodsPerYear
+    val periodRate = rate / periodsPerYear.toDouble() / 100.0
+    var currentInstallment = installment
+    var totalInvested = 0.0
+    var corpus = 0.0
+    val breakdown = mutableListOf<SIPYearly>()
+
+    for (yr in 1..years) {
+        repeat(periodsPerYear) {
+            totalInvested += currentInstallment
+            corpus = (corpus + currentInstallment) * (1.0 + periodRate)
+        }
+        breakdown.add(
+            SIPYearly(
+                year = yr,
+                invested = totalInvested,
+                returns = corpus - totalInvested,
+                totalValue = corpus
+            )
+        )
+        if (stepUp > 0.0) {
+            currentInstallment *= (1.0 + stepUp / 100.0)
+        }
+    }
+
+    return SIPResultData(
+        totalInvested = totalInvested,
+        estimatedReturns = corpus - totalInvested,
+        totalValue = corpus,
+        frequencyLabel = frequency.label,
+        totalInstallments = years * periodsPerYear,
+        breakdown = breakdown
+    )
+}
+
+// --- Simple & Compound Interest Calculator ---
+
+@Composable
+fun InterestCalculatorContent() {
+    var mode by remember { mutableStateOf("BOTH") } // "SIMPLE", "COMPOUND", "BOTH"
+    var principal by remember { mutableStateOf("") }
+    var rate by remember { mutableStateOf("") }
+    var timeValue by remember { mutableStateOf("") }
+    var timeUnit by remember { mutableStateOf("Years") } // "Years", "Months", "Days"
+    var compoundingFreq by remember { mutableStateOf(1) } // 1=Yearly, 2=Half-Yearly, 4=Quarterly, 12=Monthly
+    var resultData by remember { mutableStateOf<InterestResultData?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                elevation = 4.dp,
+                backgroundColor = Color.White,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        "Simple & Compound Interest",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0D47A1)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Mode Selector: Simple | Compound | Compare Both
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("SIMPLE" to "Simple", "COMPOUND" to "Compound", "BOTH" to "Compare").forEach { (key, label) ->
+                            val selected = mode == key
+                            Button(
+                                onClick = { mode = key },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    backgroundColor = if (selected) Color(0xFF1565C0) else Color(0xFFE3F2FD),
+                                    contentColor = if (selected) Color.White else Color(0xFF0D47A1)
+                                ),
+                                elevation = ButtonDefaults.elevation(defaultElevation = if (selected) 2.dp else 0.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp)
+                            ) {
+                                Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = principal,
+                        onValueChange = { principal = it; errorMessage = null },
+                        label = { Text("Principal Amount (₹)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = rate,
+                        onValueChange = { rate = it; errorMessage = null },
+                        label = { Text("Annual Interest Rate (%)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = timeValue,
+                        onValueChange = { timeValue = it; errorMessage = null },
+                        label = { Text("Time Period ($timeUnit)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Time Unit Selector
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Years", "Months", "Days").forEach { unit ->
+                            val selected = timeUnit == unit
+                            OutlinedButton(
+                                onClick = { timeUnit = unit },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    backgroundColor = if (selected) Color(0xFF1565C0) else Color.Transparent,
+                                    contentColor = if (selected) Color.White else Color(0xFF1565C0)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 4.dp)
+                            ) {
+                                Text(unit, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    if (mode != "SIMPLE") {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            "Compounding Frequency",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1565C0)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(1 to "Yearly", 2 to "Half-Yr", 4 to "Quarterly", 12 to "Monthly").forEach { (freq, label) ->
+                                val selected = compoundingFreq == freq
+                                OutlinedButton(
+                                    onClick = { compoundingFreq = freq },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        backgroundColor = if (selected) Color(0xFF1565C0) else Color.Transparent,
+                                        contentColor = if (selected) Color.White else Color(0xFF1565C0)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 2.dp)
+                                ) {
+                                    Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            val computed = computeInterest(principal, rate, timeValue, timeUnit, compoundingFreq)
+                            if (computed != null) {
+                                resultData = computed
+                                errorMessage = null
+                            } else {
+                                errorMessage = "Please enter valid positive numbers."
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1565C0))
+                    ) {
+                        Text("Calculate Interest", fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+
+                    if (errorMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(errorMessage!!, color = MaterialTheme.colors.error, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        resultData?.let { data ->
+            item {
+                val primaryTotal = when (mode) {
+                    "SIMPLE" -> data.simpleTotal
+                    else -> data.compoundTotal
+                }
+                val animatedTotal by animateFloatAsState(
+                    targetValue = primaryTotal.toFloat(),
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                    label = "InterestTotalAnimation"
+                )
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = 6.dp,
+                    backgroundColor = Color(0xFF0D47A1)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = when (mode) {
+                                "SIMPLE" -> "Total Amount (Simple Interest)"
+                                "COMPOUND" -> "Total Amount (Compound Interest)"
+                                else -> "Compound Maturity Amount"
+                            },
+                            color = Color(0xFF90CAF9),
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "₹${"%.2f".format(animatedTotal)}",
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Divider(color = Color.White.copy(alpha = 0.2f))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        MetricRow("Principal Amount", "₹${"%.2f".format(data.principal)}")
+                        when (mode) {
+                            "SIMPLE" -> {
+                                MetricRow("Simple Interest", "₹${"%.2f".format(data.simpleInterest)}")
+                                MetricRow("Total Amount", "₹${"%.2f".format(data.simpleTotal)}")
+                            }
+                            "COMPOUND" -> {
+                                MetricRow("Compound Interest", "₹${"%.2f".format(data.compoundInterest)}")
+                                MetricRow("Total Amount", "₹${"%.2f".format(data.compoundTotal)}")
+                            }
+                            else -> {
+                                MetricRow("Simple Interest (Total)", "₹${"%.2f".format(data.simpleInterest)} (₹${"%.2f".format(data.simpleTotal)})")
+                                MetricRow("Compound Interest (Total)", "₹${"%.2f".format(data.compoundInterest)} (₹${"%.2f".format(data.compoundTotal)})")
+                                MetricRow("Extra via Compounding", "+₹${"%.2f".format(data.compoundInterest - data.simpleInterest)}")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (data.breakdown.isNotEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        backgroundColor = Color(0xFF1976D2),
+                        elevation = 2.dp
+                    ) {
+                        Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Year", modifier = Modifier.weight(0.6f), color = Color.White, fontWeight = FontWeight.Bold)
+                            if (mode != "COMPOUND") {
+                                Text("Simple Total", modifier = Modifier.weight(1.2f), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            if (mode != "SIMPLE") {
+                                Text("Compound Total", modifier = Modifier.weight(1.2f), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                itemsIndexed(data.breakdown) { index, item ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        elevation = 1.dp,
+                        backgroundColor = if (index % 2 == 0) Color(0xFFF1F8FE) else Color.White
+                    ) {
+                        Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${item.year}", modifier = Modifier.weight(0.6f), fontSize = 13.sp)
+                            if (mode != "COMPOUND") {
+                                Text("₹${"%.2f".format(item.simpleTotal)}", modifier = Modifier.weight(1.2f), fontSize = 13.sp)
+                            }
+                            if (mode != "SIMPLE") {
+                                Text("₹${"%.2f".format(item.compoundTotal)}", modifier = Modifier.weight(1.2f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0D47A1))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun computeInterest(
+    principalStr: String,
+    rateStr: String,
+    timeStr: String,
+    timeUnit: String,
+    compoundingFreq: Int
+): InterestResultData? {
+    val principal = principalStr.toDoubleOrNull() ?: return null
+    val rate = rateStr.toDoubleOrNull() ?: return null
+    val timeRaw = timeStr.toDoubleOrNull() ?: return null
+    if (principal <= 0 || rate < 0 || timeRaw <= 0) return null
+
+    val tYears = when (timeUnit) {
+        "Months" -> timeRaw / 12.0
+        "Days" -> timeRaw / 365.0
+        else -> timeRaw
+    }
+
+    val si = principal * rate * tYears / 100.0
+    val siTotal = principal + si
+
+    val n = compoundingFreq.coerceAtLeast(1)
+    val ciTotal = principal * (1.0 + rate / (100.0 * n)).pow(n * tYears)
+    val ci = ciTotal - principal
+
+    val wholeYears = tYears.toInt().coerceAtMost(60)
+    val breakdown = (1..wholeYears).map { yr ->
+        val yrSimple = principal + (principal * rate * yr / 100.0)
+        val yrCompound = principal * (1.0 + rate / (100.0 * n)).pow(n * yr.toDouble())
+        InterestYearly(year = yr, simpleTotal = yrSimple, compoundTotal = yrCompound)
+    }
+
+    return InterestResultData(
+        principal = principal,
+        simpleInterest = si,
+        simpleTotal = siTotal,
+        compoundInterest = ci,
+        compoundTotal = ciTotal,
+        breakdown = breakdown
+    )
 }
