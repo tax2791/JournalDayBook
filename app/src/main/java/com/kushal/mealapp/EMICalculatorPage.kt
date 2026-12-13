@@ -183,6 +183,7 @@ enum class ConverterType(val title: String) {
     EMI("EMI"),
     SIP("SIP"),
     INTEREST("Interest (SI & CI)"),
+    CONSTRUCTION("Construction"),
     AGE("Age"),
     FOREX("Forex (FX)"),
     WEATHER("Weather Report"),
@@ -285,6 +286,7 @@ fun EMICalculatorPage(onBack: () -> Unit) {
                         ConverterType.EMI -> EMICalculatorContent()
                         ConverterType.SIP -> SIPCalculatorContent()
                         ConverterType.INTEREST -> InterestCalculatorContent()
+                        ConverterType.CONSTRUCTION -> ConstructionCalculatorContent()
                         ConverterType.AGE -> AgeCalculatorContent()
                         ConverterType.FOREX -> LiveForexConverterContent()
                         ConverterType.WEATHER -> WeatherReportContent()
@@ -378,6 +380,7 @@ private fun ConverterHubDrawerContent(
         ConverterType.INTEREST to "💰"
     )
     val utilityTabs = listOf(
+        ConverterType.CONSTRUCTION to "🧱",
         ConverterType.AGE to "🎂",
         ConverterType.FOREX to "💱",
         ConverterType.WEATHER to "🌤️"
@@ -2693,6 +2696,975 @@ fun InterestCalculatorContent() {
                 }
             }
         }
+    }
+}
+
+// =========================================================================
+// CONSTRUCTION CALCULATOR (AREA, VOLUME, TILES & BRICKS)
+// =========================================================================
+
+private val CONSTRUCTION_LENGTH_UNITS = listOf("ft", "in", "m", "cm", "mm", "yd")
+private val CONSTRUCTION_AREA_UNITS = listOf("sq ft", "sq m", "sq yd", "sq in", "sq cm")
+
+/**
+ * Converts a scalar length in [unit] (`ft`, `in`, `m`, `cm`, `mm`, `yd`) to meters.
+ */
+fun constructionLengthToMeters(value: Double, unit: String): Double = when (unit) {
+    "ft" -> value * 0.3048
+    "in" -> value * 0.0254
+    "m" -> value
+    "cm" -> value * 0.01
+    "mm" -> value * 0.001
+    "yd" -> value * 0.9144
+    else -> value
+}
+
+/**
+ * Converts an area value in [unit] (`sq ft`, `sq m`, `sq yd`, `sq in`, `sq cm`) to square meters.
+ */
+fun constructionAreaToSqMeters(value: Double, unit: String): Double = when (unit) {
+    "sq ft" -> value * 0.09290304
+    "sq m" -> value
+    "sq yd" -> value * 0.83612736
+    "sq in" -> value * 0.00064516
+    "sq cm" -> value * 0.0001
+    else -> value
+}
+
+/**
+ * Converts square meters to [unit] (`sq ft`, `sq m`, `sq yd`, `sq in`, `sq cm`).
+ */
+fun constructionSqMetersToArea(sqMeters: Double, unit: String): Double {
+    val factor = constructionAreaToSqMeters(1.0, unit)
+    return if (factor > 0.0) sqMeters / factor else sqMeters
+}
+
+/**
+ * Converts cubic meters to [unit] (`cu ft`, `cu m`, `cu yd`).
+ */
+fun constructionCuMetersToVolume(cuMeters: Double, unit: String): Double = when (unit) {
+    "cu ft" -> cuMeters / 0.028316846592
+    "cu m" -> cuMeters
+    "cu yd" -> cuMeters / 0.764554857984
+    else -> cuMeters
+}
+
+data class AreaVolumeResult(
+    val areaSqM: Double,
+    val volumeCuM: Double
+)
+
+data class TileCalculationResult(
+    val surfaceAreaSqM: Double,
+    val singleTileAreaSqM: Double,
+    val exactTiles: Double,
+    val tilesWithoutWastage: Int,
+    val wastageTiles: Int,
+    val totalTilesNeeded: Int
+)
+
+data class BrickCalculationResult(
+    val wallAreaSqM: Double,
+    val wallVolumeCuM: Double,
+    val brickWithMortarVolCuM: Double,
+    val exactBricks: Double,
+    val bricksWithoutWastage: Int,
+    val wastageBricks: Int,
+    val totalBricksNeeded: Int
+)
+
+fun computeConstructionAreaVolume(
+    lengthStr: String,
+    lengthUnit: String,
+    widthStr: String,
+    widthUnit: String,
+    depthStr: String,
+    depthUnit: String
+): AreaVolumeResult? {
+    val l = lengthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val w = widthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val d = depthStr.toDoubleOrNull()?.takeIf { it >= 0.0 } ?: 0.0
+    val lM = constructionLengthToMeters(l, lengthUnit)
+    val wM = constructionLengthToMeters(w, widthUnit)
+    val dM = constructionLengthToMeters(d, depthUnit)
+    val areaSqM = lM * wM
+    return AreaVolumeResult(areaSqM = areaSqM, volumeCuM = areaSqM * dM)
+}
+
+fun computeTileRequirement(
+    surfaceByArea: Boolean,
+    surfaceLengthStr: String,
+    surfaceLengthUnit: String,
+    surfaceWidthStr: String,
+    surfaceWidthUnit: String,
+    surfaceAreaStr: String,
+    surfaceAreaUnit: String,
+    tileByArea: Boolean,
+    tileLengthStr: String,
+    tileLengthUnit: String,
+    tileWidthStr: String,
+    tileWidthUnit: String,
+    tileAreaStr: String,
+    tileAreaUnit: String,
+    wastagePercentStr: String
+): TileCalculationResult? {
+    val surfaceSqM = if (surfaceByArea) {
+        val area = surfaceAreaStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        constructionAreaToSqMeters(area, surfaceAreaUnit)
+    } else {
+        val l = surfaceLengthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        val w = surfaceWidthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        constructionLengthToMeters(l, surfaceLengthUnit) * constructionLengthToMeters(w, surfaceWidthUnit)
+    }
+
+    val tileSqM = if (tileByArea) {
+        val area = tileAreaStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        constructionAreaToSqMeters(area, tileAreaUnit)
+    } else {
+        val l = tileLengthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        val w = tileWidthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        constructionLengthToMeters(l, tileLengthUnit) * constructionLengthToMeters(w, tileWidthUnit)
+    }
+
+    if (tileSqM <= 0.0) return null
+    val wastagePct = (wastagePercentStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0)
+    val baseExact = surfaceSqM / tileSqM
+    val exactWithWastage = baseExact * (1.0 + wastagePct / 100.0)
+    val baseCeil = kotlin.math.ceil(baseExact - 1e-9).toInt().coerceAtLeast(1)
+    val totalCeil = kotlin.math.ceil(exactWithWastage - 1e-9).toInt().coerceAtLeast(baseCeil)
+    return TileCalculationResult(
+        surfaceAreaSqM = surfaceSqM,
+        singleTileAreaSqM = tileSqM,
+        exactTiles = exactWithWastage,
+        tilesWithoutWastage = baseCeil,
+        wastageTiles = (totalCeil - baseCeil).coerceAtLeast(0),
+        totalTilesNeeded = totalCeil
+    )
+}
+
+fun computeBrickRequirement(
+    wallLengthStr: String,
+    wallLengthUnit: String,
+    wallHeightStr: String,
+    wallHeightUnit: String,
+    wallThicknessStr: String,
+    wallThicknessUnit: String,
+    brickLengthStr: String,
+    brickWidthStr: String,
+    brickHeightStr: String,
+    brickUnit: String,
+    mortarThicknessMmStr: String,
+    wastagePercentStr: String
+): BrickCalculationResult? {
+    val wL = wallLengthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val wH = wallHeightStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val wT = wallThicknessStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val bL = brickLengthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val bW = brickWidthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val bH = brickHeightStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+
+    val wallAreaSqM = constructionLengthToMeters(wL, wallLengthUnit) *
+        constructionLengthToMeters(wH, wallHeightUnit)
+    val wallVolumeCuM = wallAreaSqM * constructionLengthToMeters(wT, wallThicknessUnit)
+
+    val mortarM = ((mortarThicknessMmStr.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)) * 0.001
+    val effL = constructionLengthToMeters(bL, brickUnit) + mortarM
+    val effW = constructionLengthToMeters(bW, brickUnit) + mortarM
+    val effH = constructionLengthToMeters(bH, brickUnit) + mortarM
+    val brickVolCuM = effL * effW * effH
+    if (brickVolCuM <= 0.0) return null
+
+    val wastagePct = (wastagePercentStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0)
+    val baseExact = wallVolumeCuM / brickVolCuM
+    val exactWithWastage = baseExact * (1.0 + wastagePct / 100.0)
+    val baseCeil = kotlin.math.ceil(baseExact - 1e-9).toInt().coerceAtLeast(1)
+    val totalCeil = kotlin.math.ceil(exactWithWastage - 1e-9).toInt().coerceAtLeast(baseCeil)
+    return BrickCalculationResult(
+        wallAreaSqM = wallAreaSqM,
+        wallVolumeCuM = wallVolumeCuM,
+        brickWithMortarVolCuM = brickVolCuM,
+        exactBricks = exactWithWastage,
+        bricksWithoutWastage = baseCeil,
+        wastageBricks = (totalCeil - baseCeil).coerceAtLeast(0),
+        totalBricksNeeded = totalCeil
+    )
+}
+
+private fun formatMeasure(value: Double, decimals: Int = 2): String =
+    String.format(java.util.Locale.US, "%.${decimals}f", value)
+
+@Composable
+private fun ConstructionModeChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .height(38.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) Color(0xFF0D47A1) else Color(0xFFEFF4FB),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (selected) Color(0xFF0D47A1) else Color(0xFFCBD5E1)
+        )
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.caption,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color.White else Color(0xFF334155),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickPresetChip(
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .padding(end = 6.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) Color(0xFF1565C0) else Color(0xFFF1F5F9),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (selected) Color(0xFF1565C0) else Color(0xFFCBD5E1)
+        )
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.caption,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) Color.White else Color(0xFF1E293B)
+        )
+    }
+}
+
+@Composable
+private fun DimensionUnitField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    unit: String,
+    units: List<String>,
+    onUnitChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { input ->
+                if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                    onValueChange(input)
+                }
+            },
+            label = { Text(label) },
+            singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.height(54.dp),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(unit, fontWeight = FontWeight.Bold, color = Color(0xFF0D47A1))
+                Text(" ▾", fontWeight = FontWeight.Bold, color = Color(0xFF0D47A1))
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                units.forEach { option ->
+                    DropdownMenuItem(onClick = {
+                        onUnitChange(option)
+                        expanded = false
+                    }) {
+                        Text(
+                            text = option,
+                            fontWeight = if (option == unit) FontWeight.Bold else FontWeight.Normal,
+                            color = if (option == unit) Color(0xFF0D47A1) else Color(0xFF1E293B)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConstructionCalculatorContent() {
+    var activeMode by remember { mutableStateOf(1) } // 0 = Area & Volume, 1 = Tiles, 2 = Bricks
+
+    // Area & Volume state
+    var avLength by remember { mutableStateOf("10") }
+    var avLengthUnit by remember { mutableStateOf("ft") }
+    var avWidth by remember { mutableStateOf("10") }
+    var avWidthUnit by remember { mutableStateOf("ft") }
+    var avDepth by remember { mutableStateOf("0.5") }
+    var avDepthUnit by remember { mutableStateOf("ft") }
+
+    // Tiles state
+    var tileSurfaceByArea by remember { mutableStateOf(false) }
+    var tileSurfLength by remember { mutableStateOf("10") }
+    var tileSurfLengthUnit by remember { mutableStateOf("ft") }
+    var tileSurfWidth by remember { mutableStateOf("10") }
+    var tileSurfWidthUnit by remember { mutableStateOf("ft") }
+    var tileSurfArea by remember { mutableStateOf("100") }
+    var tileSurfAreaUnit by remember { mutableStateOf("sq ft") }
+
+    var tileByArea by remember { mutableStateOf(true) }
+    var tileArea by remember { mutableStateOf("1") }
+    var tileAreaUnit by remember { mutableStateOf("sq ft") }
+    var tileLength by remember { mutableStateOf("2") }
+    var tileLengthUnit by remember { mutableStateOf("ft") }
+    var tileWidth by remember { mutableStateOf("2") }
+    var tileWidthUnit by remember { mutableStateOf("ft") }
+    var tileWastage by remember { mutableStateOf("0") }
+
+    // Bricks state
+    var brickWallLength by remember { mutableStateOf("10") }
+    var brickWallLengthUnit by remember { mutableStateOf("ft") }
+    var brickWallHeight by remember { mutableStateOf("10") }
+    var brickWallHeightUnit by remember { mutableStateOf("ft") }
+    var brickWallThickness by remember { mutableStateOf("9") }
+    var brickWallThicknessUnit by remember { mutableStateOf("in") }
+
+    var brickSizeUnit by remember { mutableStateOf("in") }
+    var brickLen by remember { mutableStateOf("9") }
+    var brickWid by remember { mutableStateOf("4.5") }
+    var brickHgt by remember { mutableStateOf("3") }
+    var brickMortarMm by remember { mutableStateOf("10") }
+    var brickWastage by remember { mutableStateOf("5") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header banner
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            backgroundColor = Color(0xFFE3F2FD),
+            elevation = 2.dp
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    "🏗️ Construction Calculator",
+                    style = MaterialTheme.typography.subtitle1,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0D47A1)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Mix ft, in, m, cm, mm, yd or sq ft/sq m freely for Area, Volume, Tiles & Bricks.",
+                    style = MaterialTheme.typography.caption,
+                    color = Color(0xFF1E3A8A)
+                )
+            }
+        }
+
+        // Mode switcher
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ConstructionModeChip(
+                label = "📐 Area & Vol",
+                selected = activeMode == 0,
+                modifier = Modifier.weight(1f)
+            ) { activeMode = 0 }
+            ConstructionModeChip(
+                label = "🔲 Tiles",
+                selected = activeMode == 1,
+                modifier = Modifier.weight(1f)
+            ) { activeMode = 1 }
+            ConstructionModeChip(
+                label = "🧱 Bricks",
+                selected = activeMode == 2,
+                modifier = Modifier.weight(1f)
+            ) { activeMode = 2 }
+        }
+
+        when (activeMode) {
+            0 -> {
+                // AREA & VOLUME
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 4.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "Floor / Wall / Slab Dimensions",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+                        DimensionUnitField(
+                            label = "Length",
+                            value = avLength,
+                            onValueChange = { avLength = it },
+                            unit = avLengthUnit,
+                            units = CONSTRUCTION_LENGTH_UNITS,
+                            onUnitChange = { avLengthUnit = it }
+                        )
+                        DimensionUnitField(
+                            label = "Width / Height",
+                            value = avWidth,
+                            onValueChange = { avWidth = it },
+                            unit = avWidthUnit,
+                            units = CONSTRUCTION_LENGTH_UNITS,
+                            onUnitChange = { avWidthUnit = it }
+                        )
+                        DimensionUnitField(
+                            label = "Thickness / Depth (optional, 0 for 2D area)",
+                            value = avDepth,
+                            onValueChange = { avDepth = it },
+                            unit = avDepthUnit,
+                            units = CONSTRUCTION_LENGTH_UNITS,
+                            onUnitChange = { avDepthUnit = it }
+                        )
+                    }
+                }
+
+                val avResult = computeConstructionAreaVolume(
+                    avLength, avLengthUnit,
+                    avWidth, avWidthUnit,
+                    avDepth, avDepthUnit
+                )
+                if (avResult != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        backgroundColor = Color(0xFF0D47A1),
+                        elevation = 6.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "TOTAL AREA",
+                                style = MaterialTheme.typography.caption,
+                                color = Color(0xFFBBDEFB),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "${formatMeasure(constructionSqMetersToArea(avResult.areaSqM, "sq ft"))} sq ft",
+                                style = MaterialTheme.typography.h5,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Divider(
+                                color = Color.White.copy(alpha = 0.25f),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            MetricRow("Area (sq m)", "${formatMeasure(avResult.areaSqM, 3)} m²")
+                            MetricRow("Area (sq yd)", "${formatMeasure(constructionSqMetersToArea(avResult.areaSqM, "sq yd"), 2)} yd²")
+                            MetricRow("Area (sq in)", "${formatMeasure(constructionSqMetersToArea(avResult.areaSqM, "sq in"), 1)} in²")
+                            if (avResult.volumeCuM > 0.0) {
+                                Divider(
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                                MetricRow("Volume (cu ft)", "${formatMeasure(constructionCuMetersToVolume(avResult.volumeCuM, "cu ft"), 2)} ft³")
+                                MetricRow("Volume (cu m)", "${formatMeasure(avResult.volumeCuM, 3)} m³")
+                                MetricRow("Volume (cu yd)", "${formatMeasure(constructionCuMetersToVolume(avResult.volumeCuM, "cu yd"), 3)} yd³")
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                // TILES CALCULATOR
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 4.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "1. Floor or Wall Surface",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ConstructionModeChip(
+                                label = "By Length × Width",
+                                selected = !tileSurfaceByArea,
+                                modifier = Modifier.weight(1f)
+                            ) { tileSurfaceByArea = false }
+                            ConstructionModeChip(
+                                label = "By Total Area",
+                                selected = tileSurfaceByArea,
+                                modifier = Modifier.weight(1f)
+                            ) { tileSurfaceByArea = true }
+                        }
+
+                        if (!tileSurfaceByArea) {
+                            DimensionUnitField(
+                                label = "Floor / Wall Length",
+                                value = tileSurfLength,
+                                onValueChange = { tileSurfLength = it },
+                                unit = tileSurfLengthUnit,
+                                units = CONSTRUCTION_LENGTH_UNITS,
+                                onUnitChange = { tileSurfLengthUnit = it }
+                            )
+                            DimensionUnitField(
+                                label = "Floor / Wall Width or Height",
+                                value = tileSurfWidth,
+                                onValueChange = { tileSurfWidth = it },
+                                unit = tileSurfWidthUnit,
+                                units = CONSTRUCTION_LENGTH_UNITS,
+                                onUnitChange = { tileSurfWidthUnit = it }
+                            )
+                        } else {
+                            DimensionUnitField(
+                                label = "Total Floor / Wall Area",
+                                value = tileSurfArea,
+                                onValueChange = { tileSurfArea = it },
+                                unit = tileSurfAreaUnit,
+                                units = CONSTRUCTION_AREA_UNITS,
+                                onUnitChange = { tileSurfAreaUnit = it }
+                            )
+                        }
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 4.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "2. Single Tile Size & Wastage",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ConstructionModeChip(
+                                label = "By Tile Area (e.g. 1 sq ft)",
+                                selected = tileByArea,
+                                modifier = Modifier.weight(1f)
+                            ) { tileByArea = true }
+                            ConstructionModeChip(
+                                label = "By Tile L × W",
+                                selected = !tileByArea,
+                                modifier = Modifier.weight(1f)
+                            ) { tileByArea = false }
+                        }
+
+                        if (tileByArea) {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                listOf("1" to "sq ft", "2" to "sq ft", "4" to "sq ft", "0.5" to "sq m").forEach { (v, u) ->
+                                    QuickPresetChip(
+                                        label = "$v $u",
+                                        selected = tileArea == v && tileAreaUnit == u
+                                    ) {
+                                        tileArea = v
+                                        tileAreaUnit = u
+                                    }
+                                }
+                            }
+                            DimensionUnitField(
+                                label = "Single Tile Area",
+                                value = tileArea,
+                                onValueChange = { tileArea = it },
+                                unit = tileAreaUnit,
+                                units = CONSTRUCTION_AREA_UNITS,
+                                onUnitChange = { tileAreaUnit = it }
+                            )
+                        } else {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                listOf(
+                                    Triple("1", "1", "ft"),
+                                    Triple("2", "1", "ft"),
+                                    Triple("2", "2", "ft"),
+                                    Triple("60", "60", "cm"),
+                                    Triple("30", "30", "cm"),
+                                    Triple("12", "12", "in")
+                                ).forEach { (l, w, u) ->
+                                    QuickPresetChip(
+                                        label = "${l}×$w $u",
+                                        selected = tileLength == l && tileWidth == w &&
+                                            tileLengthUnit == u && tileWidthUnit == u
+                                    ) {
+                                        tileLength = l
+                                        tileWidth = w
+                                        tileLengthUnit = u
+                                        tileWidthUnit = u
+                                    }
+                                }
+                            }
+                            DimensionUnitField(
+                                label = "Tile Length",
+                                value = tileLength,
+                                onValueChange = { tileLength = it },
+                                unit = tileLengthUnit,
+                                units = CONSTRUCTION_LENGTH_UNITS,
+                                onUnitChange = { tileLengthUnit = it }
+                            )
+                            DimensionUnitField(
+                                label = "Tile Width",
+                                value = tileWidth,
+                                onValueChange = { tileWidth = it },
+                                unit = tileWidthUnit,
+                                units = CONSTRUCTION_LENGTH_UNITS,
+                                onUnitChange = { tileWidthUnit = it }
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = tileWastage,
+                                onValueChange = { input ->
+                                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                                        tileWastage = input
+                                    }
+                                },
+                                label = { Text("Wastage %") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.width(120.dp)
+                            )
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                listOf("0", "5", "10").forEach { pct ->
+                                    QuickPresetChip(
+                                        label = "$pct%",
+                                        selected = tileWastage == pct
+                                    ) { tileWastage = pct }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val tileResult = computeTileRequirement(
+                    surfaceByArea = tileSurfaceByArea,
+                    surfaceLengthStr = tileSurfLength,
+                    surfaceLengthUnit = tileSurfLengthUnit,
+                    surfaceWidthStr = tileSurfWidth,
+                    surfaceWidthUnit = tileSurfWidthUnit,
+                    surfaceAreaStr = tileSurfArea,
+                    surfaceAreaUnit = tileSurfAreaUnit,
+                    tileByArea = tileByArea,
+                    tileLengthStr = tileLength,
+                    tileLengthUnit = tileLengthUnit,
+                    tileWidthStr = tileWidth,
+                    tileWidthUnit = tileWidthUnit,
+                    tileAreaStr = tileArea,
+                    tileAreaUnit = tileAreaUnit,
+                    wastagePercentStr = tileWastage
+                )
+                if (tileResult != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        backgroundColor = Color(0xFF0D47A1),
+                        elevation = 6.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "TILES REQUIRED",
+                                style = MaterialTheme.typography.caption,
+                                color = Color(0xFFBBDEFB),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "${tileResult.totalTilesNeeded} Tiles",
+                                style = MaterialTheme.typography.h4,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Divider(
+                                color = Color.White.copy(alpha = 0.25f),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            MetricRow(
+                                "Surface Area",
+                                "${formatMeasure(constructionSqMetersToArea(tileResult.surfaceAreaSqM, "sq ft"))} sq ft (${formatMeasure(tileResult.surfaceAreaSqM)} m²)"
+                            )
+                            MetricRow(
+                                "Single Tile Area",
+                                "${formatMeasure(constructionSqMetersToArea(tileResult.singleTileAreaSqM, "sq ft"), 3)} sq ft (${formatMeasure(tileResult.singleTileAreaSqM, 4)} m²)"
+                            )
+                            MetricRow("Base Tiles (0% wastage)", "${tileResult.tilesWithoutWastage} pcs")
+                            MetricRow("Extra for Wastage", "+${tileResult.wastageTiles} pcs")
+                            MetricRow("Exact Calculation", formatMeasure(tileResult.exactTiles, 2))
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                // BRICKS CALCULATOR
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 4.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "1. Wall Dimensions",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+                        DimensionUnitField(
+                            label = "Wall Length",
+                            value = brickWallLength,
+                            onValueChange = { brickWallLength = it },
+                            unit = brickWallLengthUnit,
+                            units = CONSTRUCTION_LENGTH_UNITS,
+                            onUnitChange = { brickWallLengthUnit = it }
+                        )
+                        DimensionUnitField(
+                            label = "Wall Height",
+                            value = brickWallHeight,
+                            onValueChange = { brickWallHeight = it },
+                            unit = brickWallHeightUnit,
+                            units = CONSTRUCTION_LENGTH_UNITS,
+                            onUnitChange = { brickWallHeightUnit = it }
+                        )
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf(
+                                "4.5" to "in",
+                                "9" to "in",
+                                "10" to "cm",
+                                "20" to "cm"
+                            ).forEach { (t, u) ->
+                                QuickPresetChip(
+                                    label = "$t $u wall",
+                                    selected = brickWallThickness == t && brickWallThicknessUnit == u
+                                ) {
+                                    brickWallThickness = t
+                                    brickWallThicknessUnit = u
+                                }
+                            }
+                        }
+                        DimensionUnitField(
+                            label = "Wall Thickness",
+                            value = brickWallThickness,
+                            onValueChange = { brickWallThickness = it },
+                            unit = brickWallThicknessUnit,
+                            units = CONSTRUCTION_LENGTH_UNITS,
+                            onUnitChange = { brickWallThicknessUnit = it }
+                        )
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 4.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "2. Brick Size, Mortar & Wastage",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            QuickPresetChip(
+                                label = "9×4.5×3 in",
+                                selected = brickLen == "9" && brickWid == "4.5" && brickHgt == "3" && brickSizeUnit == "in"
+                            ) {
+                                brickLen = "9"; brickWid = "4.5"; brickHgt = "3"; brickSizeUnit = "in"
+                            }
+                            QuickPresetChip(
+                                label = "19×9×9 cm",
+                                selected = brickLen == "19" && brickWid == "9" && brickHgt == "9" && brickSizeUnit == "cm"
+                            ) {
+                                brickLen = "19"; brickWid = "9"; brickHgt = "9"; brickSizeUnit = "cm"
+                            }
+                            QuickPresetChip(
+                                label = "40×20×20 cm Block",
+                                selected = brickLen == "40" && brickWid == "20" && brickHgt == "20" && brickSizeUnit == "cm"
+                            ) {
+                                brickLen = "40"; brickWid = "20"; brickHgt = "20"; brickSizeUnit = "cm"
+                            }
+                        }
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            CONSTRUCTION_LENGTH_UNITS.forEach { u ->
+                                QuickPresetChip(
+                                    label = "Unit: $u",
+                                    selected = brickSizeUnit == u
+                                ) { brickSizeUnit = u }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = brickLen,
+                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickLen = it },
+                                label = { Text("L ($brickSizeUnit)") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = brickWid,
+                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWid = it },
+                                label = { Text("W ($brickSizeUnit)") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = brickHgt,
+                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickHgt = it },
+                                label = { Text("H ($brickSizeUnit)") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = brickMortarMm,
+                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickMortarMm = it },
+                                label = { Text("Mortar (mm)") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = brickWastage,
+                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWastage = it },
+                                label = { Text("Wastage %") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                val brickResult = computeBrickRequirement(
+                    wallLengthStr = brickWallLength,
+                    wallLengthUnit = brickWallLengthUnit,
+                    wallHeightStr = brickWallHeight,
+                    wallHeightUnit = brickWallHeightUnit,
+                    wallThicknessStr = brickWallThickness,
+                    wallThicknessUnit = brickWallThicknessUnit,
+                    brickLengthStr = brickLen,
+                    brickWidthStr = brickWid,
+                    brickHeightStr = brickHgt,
+                    brickUnit = brickSizeUnit,
+                    mortarThicknessMmStr = brickMortarMm,
+                    wastagePercentStr = brickWastage
+                )
+                if (brickResult != null) {
+                    val wallCuFt = constructionCuMetersToVolume(brickResult.wallVolumeCuM, "cu ft")
+                    val wallSqFt = constructionSqMetersToArea(brickResult.wallAreaSqM, "sq ft")
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        backgroundColor = Color(0xFF0D47A1),
+                        elevation = 6.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "BRICKS REQUIRED",
+                                style = MaterialTheme.typography.caption,
+                                color = Color(0xFFBBDEFB),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "${brickResult.totalBricksNeeded} Bricks",
+                                style = MaterialTheme.typography.h4,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Divider(
+                                color = Color.White.copy(alpha = 0.25f),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                            MetricRow("Wall Area", "${formatMeasure(wallSqFt)} sq ft (${formatMeasure(brickResult.wallAreaSqM)} m²)")
+                            MetricRow("Wall Volume", "${formatMeasure(wallCuFt)} cu ft (${formatMeasure(brickResult.wallVolumeCuM, 3)} m³)")
+                            MetricRow("Base Bricks (0% wastage)", "${brickResult.bricksWithoutWastage} pcs")
+                            MetricRow("Extra for Wastage", "+${brickResult.wastageBricks} pcs")
+                            MetricRow("Exact Calculation", formatMeasure(brickResult.exactBricks, 1))
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
