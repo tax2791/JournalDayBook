@@ -173,4 +173,39 @@ interface MealDao {
 
     @Query("SELECT * FROM smart_note ORDER BY createdTime DESC")
     fun getAllSmartNotes(): Flow<List<SmartNote>>
+
+    // 🧮 Smart AI Calculator Memory & History DAOs
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCalculatorMemory(memory: CalculatorMemory): Long
+
+    @Delete
+    suspend fun deleteCalculatorMemory(memory: CalculatorMemory)
+
+    @Query("SELECT * FROM calculator_memory WHERE isRegister = 1 LIMIT 1")
+    fun observeCalculatorRegister(): Flow<CalculatorMemory?>
+
+    @Query("SELECT * FROM calculator_memory WHERE isRegister = 1 LIMIT 1")
+    suspend fun getCalculatorRegisterOnce(): CalculatorMemory?
+
+    @Query("SELECT * FROM calculator_memory WHERE isRegister = 0 ORDER BY updatedAt DESC")
+    fun getCalculatorHistory(): Flow<List<CalculatorMemory>>
+
+    @Query("DELETE FROM calculator_memory WHERE isRegister = 0")
+    suspend fun clearCalculatorHistory()
+
+    // 👥 Group Transactions DAOs (Separate from Personal Account meal1)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGroupTransaction(transaction: GroupTransaction): Long
+
+    @Update
+    suspend fun updateGroupTransaction(transaction: GroupTransaction)
+
+    @Delete
+    suspend fun deleteGroupTransaction(transaction: GroupTransaction)
+
+    @Query("SELECT * FROM group_transaction ORDER BY date DESC, id DESC")
+    fun getAllGroupTransactions(): Flow<List<GroupTransaction>>
+
+    @Query("DELETE FROM group_transaction WHERE memberName = :memberName")
+    suspend fun deleteGroupTransactionsByMemberName(memberName: String)
 }

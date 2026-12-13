@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.google.android.gms.auth.api.signin.GoogleSignIn
@@ -23,7 +24,9 @@ import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.launch
 
 class GoogleSignInActivity : ComponentActivity() {
 
@@ -37,8 +40,10 @@ class GoogleSignInActivity : ComponentActivity() {
     @Composable
     fun GoogleSignInUI() {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         val firebaseAuth = remember { FirebaseAuth.getInstance() }
         var userState by remember { mutableStateOf(GoogleSignIn.getLastSignedInAccount(context)) }
+        var pendingDeleteAfterReauth by remember { mutableStateOf<Pair<Boolean, (Boolean, String?) -> Unit>?>(null) }
 
         val googleSignInOptions = remember(context) {
             GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
@@ -52,6 +57,108 @@ class GoogleSignInActivity : ComponentActivity() {
             GoogleSignIn.getClient(context, googleSignInOptions)
         }
 
+        fun finishLocalCleanup(onDone: (Boolean, String?) -> Unit) {
+            context.getSharedPreferences("meal_prefs", MODE_PRIVATE).edit()
+                .putLong("last_synced_time", 0L)
+                .putLong("last_drive_sync_time", 0L)
+                .apply()
+            googleSignInClient.revokeAccess().addOnCompleteListener {
+                firebaseAuth.signOut()
+                userState = null
+                onDone(true, null)
+            }
+        }
+
+        fun executeAccountDeletion(
+            deleteDriveBackup: Boolean,
+            onDone: (Boolean, String?) -> Unit
+        ) {
+            scope.launch {
+                try {
+                    val activeAccount = userState ?: GoogleSignIn.getLastSignedInAccount(context)
+                    if (deleteDriveBackup && activeAccount != null) {
+                        DriveBackupManager.deleteDriveBackup(activeAccount, context)
+                    }
+
+                    val firebaseUser = firebaseAuth.currentUser
+                    if (firebaseUser == null) {
+                        finishLocalCleanup(onDone)
+                        return@launch
+                    }
+
+                    firebaseUser.delete().addOnCompleteListener(this@GoogleSignInActivity) { task ->
+                        if (task.isSuccessful) {
+                            finishLocalCleanup(onDone)
+                        } else if (task.exception is FirebaseAuthRecentLoginRequiredException) {
+                            googleSignInClient.silentSignIn().addOnCompleteListener { silentTask ->
+                                val freshIdToken = if (silentTask.isSuccessful) silentTask.result?.idToken else null
+                                if (freshIdToken != null) {
+                                    val cred = GoogleAuthProvider.getCredential(freshIdToken, null)
+                                    firebaseUser.reauthenticate(cred).addOnCompleteListener { reauthTask ->
+                                        if (reauthTask.isSuccessful) {
+                                            firebaseUser.delete().addOnCompleteListener { retryTask ->
+                                                if (retryTask.isSuccessful) {
+                                                    finishLocalCleanup(onDone)
+                                                } else {
+                                                    onDone(false, retryTask.exception?.localizedMessage ?: "Failed to delete account")
+                                                }
+                                            }
+                                        } else {
+                                            pendingDeleteAfterReauth = deleteDriveBackup to onDone
+                                            Toast.makeText(context, "Please confirm Google Sign-In to delete your account", Toast.LENGTH_SHORT).show()
+                                            // Interactive re-auth will be launched via reauthLauncher below
+                                        }
+                                    }
+                                } else {
+                                    pendingDeleteAfterReauth = deleteDriveBackup to onDone
+                                    Toast.makeText(context, "Please confirm Google Sign-In to delete your account", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } else {
+                            onDone(false, task.exception?.localizedMessage ?: "Failed to delete account")
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("DeleteAccount", "Error deleting account", e)
+                    onDone(false, e.localizedMessage ?: "Failed to delete account")
+                }
+            }
+        }
+
+        val reauthLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val pending = pendingDeleteAfterReauth
+            pendingDeleteAfterReauth = null
+            if (pending == null) return@rememberLauncherForActivityResult
+            val (deleteDrive, onDone) = pending
+            try {
+                val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).getResult(Exception::class.java)
+                val idToken = account?.idToken
+                val firebaseUser = firebaseAuth.currentUser
+                if (idToken != null && firebaseUser != null) {
+                    val cred = GoogleAuthProvider.getCredential(idToken, null)
+                    firebaseUser.reauthenticate(cred).addOnCompleteListener { reauthTask ->
+                        if (reauthTask.isSuccessful) {
+                            executeAccountDeletion(deleteDrive, onDone)
+                        } else {
+                            onDone(false, reauthTask.exception?.localizedMessage ?: "Re-authentication failed")
+                        }
+                    }
+                } else {
+                    onDone(false, "Re-authentication cancelled")
+                }
+            } catch (e: Exception) {
+                onDone(false, e.localizedMessage ?: "Re-authentication failed")
+            }
+        }
+
+        androidx.compose.runtime.LaunchedEffect(pendingDeleteAfterReauth) {
+            if (pendingDeleteAfterReauth != null) {
+                reauthLauncher.launch(googleSignInClient.signInIntent)
+            }
+        }
+
         val launcher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.StartActivityForResult()
         ) { result ->
@@ -60,10 +167,13 @@ class GoogleSignInActivity : ComponentActivity() {
                 val account = task.getResult(Exception::class.java)
                 if (account != null) {
                     userState = account
-                    firebaseAuthWithGoogle(account.idToken!!, firebaseAuth) {
-                        userState = GoogleSignIn.getLastSignedInAccount(context) ?: account
-                        Log.d("SignIn", "Firebase sign-in completed for ${userState?.displayName}")
-                        Toast.makeText(context, "Logged in as ${userState?.displayName ?: account.displayName} ✅", Toast.LENGTH_SHORT).show()
+                    val idToken = account.idToken
+                    if (idToken != null) {
+                        firebaseAuthWithGoogle(idToken, firebaseAuth) {
+                            userState = GoogleSignIn.getLastSignedInAccount(context) ?: account
+                            Log.d("SignIn", "Firebase sign-in completed for ${userState?.displayName}")
+                            Toast.makeText(context, "Logged in as ${userState?.displayName ?: account.displayName} ✅", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -95,6 +205,9 @@ class GoogleSignInActivity : ComponentActivity() {
                         googleSignInClient.signOut().addOnCompleteListener {
                             userState = null
                         }
+                    },
+                    deleteAccount = { deleteDriveBackup, onDone ->
+                        executeAccountDeletion(deleteDriveBackup, onDone)
                     },
                     authLauncher = authLauncher
                 )

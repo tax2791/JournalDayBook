@@ -92,6 +92,13 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
+private enum class SummaryDateTab(val label: String) {
+    DAY("Day"),
+    MONTH("Month"),
+    YEAR("Year"),
+    ALL("All")
+}
+
 // --- Constants for Dropdown Menu ---
 private const val ALL_OPTION = "All"
 //SummyTable
@@ -107,6 +114,7 @@ fun SummaryTable(
 
     // --- Filter States (Default to Current Month) ---
     val currentLocalDate = remember { LocalDate.now() }
+    val todayDateStr = remember(currentLocalDate) { formatDate(currentLocalDate.toDate()) }
     val defaultFromDateStr = remember {
         val firstDay = currentLocalDate.withDayOfMonth(1)
         formatDate(firstDay.toDate())
@@ -115,9 +123,22 @@ fun SummaryTable(
         val lastDay = currentLocalDate.withDayOfMonth(currentLocalDate.lengthOfMonth())
         formatDate(lastDay.toDate())
     }
+    val yearFromDateStr = remember(currentLocalDate) {
+        formatDate(currentLocalDate.withDayOfYear(1).toDate())
+    }
+    val yearToDateStr = remember(currentLocalDate) {
+        formatDate(currentLocalDate.withDayOfYear(currentLocalDate.lengthOfYear()).toDate())
+    }
 
     var fromDate by remember { mutableStateOf(defaultFromDateStr) }
     var toDate by remember { mutableStateOf(defaultToDateStr) }
+    val activeDateTab = when {
+        fromDate == todayDateStr && toDate == todayDateStr -> SummaryDateTab.DAY
+        fromDate == defaultFromDateStr && toDate == defaultToDateStr -> SummaryDateTab.MONTH
+        fromDate == yearFromDateStr && toDate == yearToDateStr -> SummaryDateTab.YEAR
+        fromDate.isEmpty() && toDate.isEmpty() -> SummaryDateTab.ALL
+        else -> null
+    }
     var selectedNames by remember { mutableStateOf(setOf(ALL_OPTION)) } // Multi-select Name filter
     var selectedItems by remember { mutableStateOf(setOf(ALL_OPTION)) } // Multi-select Item filter
     var selectedTypes by remember { mutableStateOf(setOf("Expenditure")) } // Multi-select Type filter (defaults to Expenditure)
@@ -130,12 +151,16 @@ fun SummaryTable(
     val fromDateDialogState = rememberMaterialDialogState()
     val toDateDialogState = rememberMaterialDialogState()
 
-    // --- Derived Data for Filters ---
-    val uniqueMealNames = remember(allMembers) {
-        (allMembers.map { it.name }.distinct() + ALL_OPTION).sorted()
+    // --- Derived Data for Filters (Personal Accounts only, separate from Group Members) ---
+    val groupOnlyNames = remember(allMembers) {
+        val personalNames = allMembers.filter { it.type == "Personal Account" }.map { it.name }.toSet()
+        allMembers.filter { it.type == "Group Member" }.map { it.name }.toSet() - personalNames
     }
-    val uniqueMealItems = remember(allMeals) {
-        (allMeals.map { it.item }.distinct() + ALL_OPTION).sorted()
+    val uniqueMealNames = remember(allMembers) {
+        (allMembers.filter { it.type == "Personal Account" }.map { it.name }.distinct() + ALL_OPTION).sorted()
+    }
+    val uniqueMealItems = remember(allMeals, groupOnlyNames) {
+        (allMeals.filter { it.name !in groupOnlyNames }.map { it.item }.distinct() + ALL_OPTION).sorted()
     }
 
     val nameFilterDisplay = remember(selectedNames) {
@@ -146,8 +171,9 @@ fun SummaryTable(
     }
 
     // --- Filter Logic ---
-    val filteredMeals = remember(allMeals, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
+    val filteredMeals = remember(allMeals, groupOnlyNames, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
         allMeals.filter { meal ->
+            if (meal.name in groupOnlyNames) return@filter false
             val mealDate = formatDate(meal.date)
 
             val isDateInRange = (fromDate.isEmpty() || mealDate >= fromDate) &&
@@ -322,6 +348,27 @@ fun SummaryTable(
             FilterControls(
                 fromDate = fromDate,
                 toDate = toDate,
+                activeDateTab = activeDateTab,
+                onSelectDateTab = { tab ->
+                    when (tab) {
+                        SummaryDateTab.DAY -> {
+                            fromDate = todayDateStr
+                            toDate = todayDateStr
+                        }
+                        SummaryDateTab.MONTH -> {
+                            fromDate = defaultFromDateStr
+                            toDate = defaultToDateStr
+                        }
+                        SummaryDateTab.YEAR -> {
+                            fromDate = yearFromDateStr
+                            toDate = yearToDateStr
+                        }
+                        SummaryDateTab.ALL -> {
+                            fromDate = ""
+                            toDate = ""
+                        }
+                    }
+                },
                 selectedNames = selectedNames,
                 onNamesSelected = { selectedNames = it },
                 uniqueNames = uniqueMealNames,
@@ -573,6 +620,8 @@ private fun TableTotalRow(totalFilteredAmount: Double) {
 private fun FilterControls(
     fromDate: String,
     toDate: String,
+    activeDateTab: SummaryDateTab?,
+    onSelectDateTab: (SummaryDateTab) -> Unit,
     selectedNames: Set<String>,
     onNamesSelected: (Set<String>) -> Unit,
     uniqueNames: List<String>,
@@ -590,6 +639,37 @@ private fun FilterControls(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        // Quick Date Filter Tabs: Day | Month | Year | All
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SummaryDateTab.entries.forEach { tab ->
+                val isSelected = activeDateTab == tab
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) Color(0xFF1565C0) else Color(0xFFE3F2FD),
+                    border = BorderStroke(
+                        width = if (isSelected) 1.dp else 0.5.dp,
+                        color = if (isSelected) Color(0xFF0D47A1) else Color(0xFF90CAF9)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp)
+                        .clickable { onSelectDateTab(tab) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) Color.White else Color(0xFF0D47A1)
+                        )
+                    }
+                }
+            }
+        }
+
         // Date Pickers & Reset Row (Slim 32dp Chips)
         Row(
             modifier = Modifier.fillMaxWidth(),

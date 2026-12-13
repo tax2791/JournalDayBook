@@ -3,11 +3,13 @@ package database
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,7 +187,19 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
 
-                // 5a. Group Report
+                // 5a. Group Expenses & Split
+                NavigationDrawerItem(
+                    label = { Text("Group Expenses & Split", fontWeight = FontWeight.SemiBold) },
+                    icon = { Icon(Icons.Outlined.Group, contentDescription = null, tint = Color(0xFFF57C00)) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        navController.navigate("group_expenses")
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                )
+
+                // 5b. Group Report
                 NavigationDrawerItem(
                     label = { Text("Group Report", fontWeight = FontWeight.SemiBold) },
                     icon = { Icon(Icons.Outlined.Group, contentDescription = null, tint = Color(0xFF1565C0)) },
@@ -386,33 +400,19 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item {
-                        ProfessionalMenuItem(
-                            title = "Add Member / Account",
-                            icon = Icons.Outlined.GroupAdd,
-                            badgeColor = Color(0xFF1976D2),
-                            bgColor = Color(0xFFE3F2FD),
-                            onClick = { onAddMemberClicked() }
-                        )
-                    }
-                    item {
-                        ProfessionalMenuItem(
-                            title = "Member / Account",
-                            icon = Icons.Outlined.Person,
-                            badgeColor = Color(0xFF00897B),
-                            bgColor = Color(0xFFE0F2F1),
-                            onClick = {
-                                if (allMembers.isNotEmpty()) {
-                                    navController.navigate("entity")
-                                } else {
-                                    Toast.makeText(context, "No members or personal accounts available!", Toast.LENGTH_SHORT).show()
-                                }
-                            }
+                    // ==================== PART 1: PERSONAL EXPENSES ====================
+                    item(span = { GridItemSpan(2) }) {
+                        MenuSectionHeader(
+                            title = "Personal Expenses",
+                            subtitle = "Personal accounts, daily entries & financial reports",
+                            emoji = "💳",
+                            gradientColors = listOf(Color(0xFF0F2942), Color(0xFF1565C0))
                         )
                     }
                     item {
                         ProfessionalMenuItem(
                             title = "Add Expenditure",
+                            subtitle = "Expenses, transfers & receipts",
                             icon = Icons.Outlined.Edit,
                             badgeColor = Color(0xFFF57C00),
                             bgColor = Color(0xFFFFF3E0),
@@ -422,6 +422,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     item {
                         ProfessionalMenuItem(
                             title = "Summary Expenses",
+                            subtitle = "Day, Month, Year & All filter",
                             icon = Icons.Outlined.BarChart,
                             badgeColor = Color(0xFF7B1FA2),
                             bgColor = Color(0xFFF3E5F5),
@@ -436,16 +437,8 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     }
                     item {
                         ProfessionalMenuItem(
-                            title = "Group Report",
-                            icon = Icons.Outlined.Group,
-                            badgeColor = Color(0xFF1565C0),
-                            bgColor = Color(0xFFE3F2FD),
-                            onClick = { navController.navigate("group_report") }
-                        )
-                    }
-                    item {
-                        ProfessionalMenuItem(
                             title = "Account Report",
+                            subtitle = "Personal balances & PDF/CSV",
                             icon = Icons.Outlined.Assessment,
                             badgeColor = Color(0xFF388E3C),
                             bgColor = Color(0xFFE8F5E9),
@@ -454,7 +447,86 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     }
                     item {
                         ProfessionalMenuItem(
-                            title = "Pie Chart",
+                            title = "Monthly Report",
+                            subtitle = "Listwise monthly breakdown",
+                            icon = Icons.Outlined.InsertChart,
+                            badgeColor = Color(0xFF0288D1),
+                            bgColor = Color(0xFFE1F5FE),
+                            onClick = { navController.navigate("listwise") }
+                        )
+                    }
+
+                    // ==================== PART 2: GROUP EXPENSES ====================
+                    item(span = { GridItemSpan(2) }) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        MenuSectionHeader(
+                            title = "Group Expenses & Split",
+                            subtitle = "Equal split, member deposits, transfers & group reports",
+                            emoji = "👥",
+                            gradientColors = listOf(Color(0xFF0F766E), Color(0xFF0284C7))
+                        )
+                    }
+                    item {
+                        ProfessionalMenuItem(
+                            title = "Group Expenses",
+                            subtitle = "Add expenses, deposits & transfers",
+                            icon = Icons.Outlined.Group,
+                            badgeColor = Color(0xFFEA580C),
+                            bgColor = Color(0xFFFFF3E0),
+                            onClick = { navController.navigate("group_expenses") }
+                        )
+                    }
+                    item {
+                        ProfessionalMenuItem(
+                            title = "Group Report",
+                            subtitle = "Split balances & PDF/CSV export",
+                            icon = Icons.Outlined.Assessment,
+                            badgeColor = Color(0xFF1565C0),
+                            bgColor = Color(0xFFE3F2FD),
+                            onClick = { navController.navigate("group_report") }
+                        )
+                    }
+
+                    // ==================== PART 3: COMMON TOOLS & ANALYTICS ====================
+                    item(span = { GridItemSpan(2) }) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        MenuSectionHeader(
+                            title = "Common Directory & Analytics",
+                            subtitle = "Shared for both Personal & Group accounts",
+                            emoji = "🛠️",
+                            gradientColors = listOf(Color(0xFF475569), Color(0xFF334155))
+                        )
+                    }
+                    item {
+                        ProfessionalMenuItem(
+                            title = "Add Member / Account",
+                            subtitle = "Create personal or group profile",
+                            icon = Icons.Outlined.GroupAdd,
+                            badgeColor = Color(0xFF1976D2),
+                            bgColor = Color(0xFFE3F2FD),
+                            onClick = { onAddMemberClicked() }
+                        )
+                    }
+                    item {
+                        ProfessionalMenuItem(
+                            title = "Members Directory",
+                            subtitle = "View & edit all accounts/members",
+                            icon = Icons.Outlined.Person,
+                            badgeColor = Color(0xFF00897B),
+                            bgColor = Color(0xFFE0F2F1),
+                            onClick = {
+                                if (allMembers.isNotEmpty()) {
+                                    navController.navigate("entity")
+                                } else {
+                                    Toast.makeText(context, "No members or personal accounts available!", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+                    item {
+                        ProfessionalMenuItem(
+                            title = "Expense Pie Chart",
+                            subtitle = "Separate Personal & Group charts",
                             icon = Icons.Outlined.InsertChart,
                             badgeColor = Color(0xFFD81B60),
                             bgColor = Color(0xFFFCE4EC),
@@ -463,11 +535,14 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     }
                     item {
                         ProfessionalMenuItem(
-                            title = "Monthly Report",
-                            icon = Icons.Outlined.InsertChart,
-                            badgeColor = Color(0xFF0288D1),
-                            bgColor = Color(0xFFE1F5FE),
-                            onClick = { navController.navigate("listwise") }
+                            title = "Backup & Restore",
+                            subtitle = "Drive sync & mobile DB export/import",
+                            icon = Icons.Default.CloudUpload,
+                            badgeColor = Color(0xFF1565C0),
+                            bgColor = Color(0xFFE3F2FD),
+                            onClick = {
+                                context.startActivity(Intent(context, GoogleSignInActivity::class.java))
+                            }
                         )
                     }
                 }
@@ -552,6 +627,56 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
 }
 
 /**
+ * Section Banner Header for Grouped Dashboard Sections
+ */
+@Composable
+private fun MenuSectionHeader(
+    title: String,
+    subtitle: String,
+    emoji: String,
+    gradientColors: List<Color>
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(gradientColors))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(emoji, fontSize = 18.sp)
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+        }
+    }
+}
+
+/**
  * Professional Dashboard Card Component with Colored Badge
  */
 @Composable
@@ -560,47 +685,59 @@ fun ProfessionalMenuItem(
     icon: ImageVector,
     badgeColor: Color,
     bgColor: Color,
+    subtitle: String = "",
     onClick: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
             modifier = Modifier
-                .padding(16.dp)
+                .padding(horizontal = 12.dp, vertical = 14.dp)
                 .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(bgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(26.dp),
                     tint = badgeColor
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 ),
-                color = Color(0xFF1F2937),
+                color = Color(0xFF0F172A),
                 textAlign = TextAlign.Center
             )
+            if (subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 10.sp,
+                    color = Color(0xFF64748B),
+                    textAlign = TextAlign.Center,
+                    lineHeight = 13.sp
+                )
+            }
         }
     }
 }

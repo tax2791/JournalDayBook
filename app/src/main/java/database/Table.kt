@@ -82,3 +82,27 @@ data class SmartNote(
     val date: Date = Date(),
     val createdTime: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "calculator_memory")
+data class CalculatorMemory(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val expression: String,
+    val result: Double,
+    val isRegister: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "group_transaction")
+data class GroupTransaction(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val groupName: String = "Default Group",
+    val memberName: String = "",
+    val transactionType: String, // "EXPENDITURE" or "DEPOSIT"
+    val category: String = "General",
+    val description: String = "",
+    val amount: Double,
+    val date: Date = Date(),
+    val createdAt: Long = System.currentTimeMillis()
+)

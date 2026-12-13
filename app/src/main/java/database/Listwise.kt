@@ -33,7 +33,6 @@ import androidx.compose.material.Divider
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
@@ -100,12 +99,16 @@ fun Listwise(
     val fromDateDialogState = rememberMaterialDialogState()
     val toDateDialogState = rememberMaterialDialogState()
 
-    // --- Derived Data for Filters ---
-    val uniqueMealNames = remember(allMembers) {
-        (allMembers.map { it.name }.distinct() + ALL_OPTION).sorted()
+    // --- Derived Data for Filters (Personal Accounts only, separate from Group Members) ---
+    val groupOnlyNames = remember(allMembers) {
+        val personalNames = allMembers.filter { it.type == "Personal Account" }.map { it.name }.toSet()
+        allMembers.filter { it.type == "Group Member" }.map { it.name }.toSet() - personalNames
     }
-    val uniqueMealItems = remember(allMeals1) {
-        (allMeals1.map { it.item }.distinct() + ALL_OPTION).sorted()
+    val uniqueMealNames = remember(allMembers) {
+        (allMembers.filter { it.type == "Personal Account" }.map { it.name }.distinct() + ALL_OPTION).sorted()
+    }
+    val uniqueMealItems = remember(allMeals1, groupOnlyNames) {
+        (allMeals1.filter { it.name !in groupOnlyNames }.map { it.item }.distinct() + ALL_OPTION).sorted()
     }
 
     val nameFilterDisplay = remember(selectedNames) {
@@ -199,8 +202,9 @@ fun getTransactionDelta(meal: Meal1): Double {
     }
 
     // --- Filter Logic ---
-    val filteredMeals = remember(allMeals1, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
+    val filteredMeals = remember(allMeals1, groupOnlyNames, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
         allMeals1.filter { meal ->
+            if (meal.name in groupOnlyNames) return@filter false
             val mealDate = formatDate(meal.date)
 
             val isDateInRange = (fromDate.isEmpty() || mealDate >= fromDate) &&
@@ -375,7 +379,15 @@ fun getTransactionDelta(meal: Meal1): Double {
             Spacer(modifier = Modifier.height(4.dp))
 
             // Smart AI Math Expression Calculation Box
-            SmartMathCalculationBox()
+            com.kushal.mealapp.SmartMathCalculationBoxShared(
+                mealViewModel = viewModel,
+                title = "Free AI Math Expression Box",
+                cardBg = Color(0xFFF3E5F5),
+                borderColor = Color(0xFFCE93D8),
+                accentColor = Color(0xFF6A1B9A),
+                digitBg = Color(0xFFE1BEE7),
+                digitTextColor = Color(0xFF4A148C)
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -952,180 +964,22 @@ private fun FilterControlsListwise(
     }
 }
 
-@Composable
-private fun SmartMathCalculationBox() {
-    var mathInput by remember { mutableStateOf("") }
-    var showKeypad by remember { mutableStateOf(false) }
-
-    val evalResult = remember(mathInput) {
-        if (mathInput.isBlank()) null else evaluateMathExpression(mathInput)
-    }
-
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        backgroundColor = Color(0xFFF3E5F5),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFCE93D8)),
-        elevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "🤖 Free AI Math Expression Box",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF6A1B9A)
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (showKeypad) "⌨️ Keypad ▴" else "⌨️ Keypad ▾",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF6A1B9A),
-                        modifier = Modifier.clickable { showKeypad = !showKeypad }
-                    )
-
-                    if (mathInput.isNotEmpty()) {
-                        Text(
-                            text = "Clear 🧹",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFD32F2F),
-                            modifier = Modifier.clickable { mathInput = "" }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = mathInput,
-                    onValueChange = { mathInput = it },
-                    placeholder = { Text("e.g. 50+25-80= or 150*2+500", fontSize = 12.sp) },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f)
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (evalResult != null) Color(0xFF2E7D32) else Color(0xFF7B1FA2)
-                ) {
-                    Text(
-                        text = if (evalResult != null) {
-                            "= ${formatCurrency(evalResult)}"
-                        } else if (mathInput.isNotBlank()) {
-                            "Syntax Err"
-                        } else {
-                            "= Result"
-                        },
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
-                    )
-                }
-            }
-
-            if (showKeypad) {
-                Spacer(modifier = Modifier.height(6.dp))
-                SmartMathKeypadListwise(
-                    onKeyClick = { key -> mathInput += key },
-                    onClear = { mathInput = "" }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SmartMathKeypadListwise(
-    onKeyClick: (String) -> Unit,
-    onClear: () -> Unit
-) {
-    val keys = listOf(
-        listOf("C", "(", ")", "÷"),
-        listOf("7", "8", "9", "×"),
-        listOf("4", "5", "6", "-"),
-        listOf("1", "2", "3", "+"),
-        listOf("0", ".", "%", "=")
-    )
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        keys.forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                row.forEach { key ->
-                    val isOperator = key in listOf("÷", "×", "-", "+", "=", "%")
-                    val isAction = key in listOf("C", "(", ")")
-                    val btnBg = when {
-                        key == "=" -> Color(0xFF2E7D32)
-                        key == "C" -> Color(0xFFD32F2F)
-                        isOperator -> Color(0xFF1565C0)
-                        isAction -> Color(0xFF7B1FA2)
-                        else -> Color(0xFFE1BEE7)
-                    }
-                    val btnTextColor = if (key in listOf("=", "C") || isOperator || isAction) Color.White else Color(0xFF4A148C)
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = btnBg,
-                        elevation = 1.dp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .clickable {
-                                when (key) {
-                                    "C" -> onClear()
-                                    "÷" -> onKeyClick("/")
-                                    "×" -> onKeyClick("*")
-                                    else -> onKeyClick(key)
-                                }
-                            }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = key,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = btnTextColor
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 fun evaluateMathExpression(expression: String): Double? {
     return try {
         val exprBeforeEquals = if (expression.contains("=")) expression.substringBefore("=") else expression
-        val cleaned = exprBeforeEquals.replace(" ", "").trim()
+        val cleaned = exprBeforeEquals
+            .replace(" ", "")
+            .replace("×", "*")
+            .replace("÷", "/")
+            .trim()
         if (cleaned.isBlank()) return null
 
-        object : Any() {
+        val result = object : Any() {
             var pos = -1
             var ch = 0
+            var lastFactorIsPercent = false
+            var lastFactorAllowsDigitMul = false
+            var lastTermIsDirectPercent = false
 
             fun nextChar() {
                 ch = if (++pos < cleaned.length) cleaned[pos].code else -1
@@ -1149,10 +1003,19 @@ fun evaluateMathExpression(expression: String): Double? {
 
             fun parseExpression(): Double {
                 var x = parseTerm()
+                var lhsWasDirectPercent = lastTermIsDirectPercent
                 while (true) {
                     when {
-                        eat('+'.code) -> x += parseTerm()
-                        eat('-'.code) -> x -= parseTerm()
+                        eat('+'.code) -> {
+                            val rhs = parseTerm()
+                            x = if (lastTermIsDirectPercent && !lhsWasDirectPercent) x + (x * rhs) else x + rhs
+                            lhsWasDirectPercent = false
+                        }
+                        eat('-'.code) -> {
+                            val rhs = parseTerm()
+                            x = if (lastTermIsDirectPercent && !lhsWasDirectPercent) x - (x * rhs) else x - rhs
+                            lhsWasDirectPercent = false
+                        }
                         else -> return x
                     }
                 }
@@ -1160,25 +1023,53 @@ fun evaluateMathExpression(expression: String): Double? {
 
             fun parseTerm(): Double {
                 var x = parseFactor()
+                var isDirectPercent = lastFactorIsPercent
                 while (true) {
                     when {
-                        eat('*'.code) -> x *= parseFactor()
-                        eat('/'.code) -> x /= parseFactor()
-                        eat('%'.code) -> x %= parseFactor()
-                        else -> return x
+                        eat('*'.code) -> {
+                            x *= parseFactor()
+                            isDirectPercent = false
+                        }
+                        eat('/'.code) -> {
+                            val divisor = parseFactor()
+                            if (divisor == 0.0) throw ArithmeticException("Division by zero")
+                            x /= divisor
+                            isDirectPercent = false
+                        }
+                        ch == '('.code || ch == '√'.code ||
+                            (lastFactorAllowsDigitMul && (ch in '0'.code..'9'.code || ch == '.'.code)) -> {
+                            x *= parseFactor()
+                            isDirectPercent = false
+                        }
+                        else -> {
+                            lastTermIsDirectPercent = isDirectPercent
+                            return x
+                        }
                     }
                 }
             }
 
             fun parseFactor(): Double {
                 if (eat('+'.code)) return parseFactor()
-                if (eat('-'.code)) return -parseFactor()
+                if (eat('-'.code)) {
+                    val v = -parseFactor()
+                    lastFactorIsPercent = false
+                    return v
+                }
+                if (eat('√'.code)) {
+                    val inner = parseFactor()
+                    if (inner < 0) throw RuntimeException("Negative sqrt")
+                    lastFactorIsPercent = false
+                    return kotlin.math.sqrt(inner)
+                }
 
                 var x: Double
+                var allowsDigitMul = false
                 val startPos = pos
                 if (eat('('.code)) {
                     x = parseExpression()
-                    eat(')'.code)
+                    if (!eat(')'.code)) throw RuntimeException("Missing ')'")
+                    allowsDigitMul = true
                 } else if ((ch in '0'.code..'9'.code) || ch == '.'.code) {
                     while ((ch in '0'.code..'9'.code) || ch == '.'.code) nextChar()
                     x = cleaned.substring(startPos, pos).toDouble()
@@ -1186,9 +1077,34 @@ fun evaluateMathExpression(expression: String): Double? {
                     throw RuntimeException("Unexpected: " + ch.toChar())
                 }
 
+                var isPercent = false
+                while (true) {
+                    when {
+                        eat('²'.code) -> {
+                            x *= x
+                            allowsDigitMul = true
+                            isPercent = false
+                        }
+                        eat('%'.code) -> {
+                            x /= 100.0
+                            allowsDigitMul = true
+                            isPercent = true
+                        }
+                        eat('^'.code) -> {
+                            x = Math.pow(x, parseFactor())
+                            allowsDigitMul = lastFactorAllowsDigitMul
+                            isPercent = false
+                        }
+                        else -> break
+                    }
+                }
+
+                lastFactorIsPercent = isPercent
+                lastFactorAllowsDigitMul = allowsDigitMul
                 return x
             }
         }.parse()
+        if (result.isFinite()) result else null
     } catch (e: Exception) {
         null
     }

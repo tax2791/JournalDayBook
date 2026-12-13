@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +75,8 @@ import kotlin.math.abs
 @Composable
 fun MealPieChart(viewModel: MealViewModel = viewModel()) {
     val allMeals1 by viewModel.allMeals1.observeAsState(emptyList())
+    val allGroupTransactions by viewModel.allGroupTransactions.collectAsState(initial = emptyList())
+    val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
 
     val calendar = remember { Calendar.getInstance() }
     val currentMonthInt = remember { calendar.get(Calendar.MONTH) + 1 }
@@ -85,55 +89,99 @@ fun MealPieChart(viewModel: MealViewModel = viewModel()) {
         )
     }
     val years = remember { (2020..2030).map { it.toString() } }
+    val sourceOptions = remember { listOf("Both", "Personal", "Group") }
     val transactionTypeOptions = remember {
-        listOf("All", "Expenditure", "Transfer In / Receipt", "Transfer Out")
+        listOf("Expenditure", "Transfer", "Receipt / Deposit", "All")
     }
 
     var selectedMonth by remember { mutableStateOf(months[currentMonthInt - 1]) }
     var selectedYear by remember { mutableStateOf(currentYearInt.toString()) }
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
-    var selectedType by remember { mutableStateOf("All") }
+    var selectedSource by remember { mutableStateOf("Both") }
+    var selectedType by remember { mutableStateOf("Expenditure") }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    // Filter Logic
-    val filteredMeals = remember(allMeals1, selectedMonth, selectedYear, selectedDate, selectedType) {
+    val groupOnlyNames = remember(allMembers) {
+        val personalNames = allMembers.filter { it.type == "Personal Account" }.map { it.name }.toSet()
+        allMembers.filter { it.type == "Group Member" }.map { it.name }.toSet() - personalNames
+    }
+
+    val personalSourceMeals = remember(allMeals1, groupOnlyNames) {
+        allMeals1.filter { it.name !in groupOnlyNames }
+    }
+
+    val groupSourceMeals = remember(allMeals1, allGroupTransactions, groupOnlyNames) {
+        val legacyGroupMeals = allMeals1.filter { it.name in groupOnlyNames }
+        val newGroupMeals = allGroupTransactions.map { tx ->
+            Meal1(
+                id = tx.id.toInt(),
+                name = tx.memberName.ifBlank { "Group Pool" },
+                item = when (tx.transactionType) {
+                    "DEPOSIT" -> "Deposit"
+                    "TRANSFER" -> "Transfer: ${tx.memberName} → ${tx.category}"
+                    else -> tx.category
+                },
+                expenditure = tx.description.ifBlank { tx.category },
+                price = tx.amount,
+                meal = 0,
+                date = tx.date
+            )
+        }
+        legacyGroupMeals + newGroupMeals
+    }
+
+    fun isTransferItem(item: String): Boolean {
+        return item.equals("Transfer In", ignoreCase = true) ||
+            item.equals("Transfer Out", ignoreCase = true) ||
+            item.startsWith("Transfer:", ignoreCase = true)
+    }
+
+    fun isReceiptOrDepositItem(item: String): Boolean {
+        return item.startsWith("Receipt", ignoreCase = true) ||
+            item.equals("Deposit", ignoreCase = true)
+    }
+
+    fun matchesDate(meal: Meal1): Boolean {
         val monthIdx = months.indexOf(selectedMonth) + 1
         val yrInt = selectedYear.toIntOrNull() ?: currentYearInt
+        val cal = Calendar.getInstance().apply { time = meal.date }
+        val m = cal.get(Calendar.MONTH) + 1
+        val y = cal.get(Calendar.YEAR)
+        val d = Instant.ofEpochMilli(meal.date.time)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        return if (selectedDate != null) d == selectedDate else (m == monthIdx && y == yrInt)
+    }
 
-        allMeals1.filter { meal ->
-            val cal = Calendar.getInstance().apply { time = meal.date }
-            val m = cal.get(Calendar.MONTH) + 1
-            val y = cal.get(Calendar.YEAR)
-            val d = Instant.ofEpochMilli(meal.date.time)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
-
-            val dateMatch = if (selectedDate != null) {
-                d == selectedDate
-            } else {
-                m == monthIdx && y == yrInt
-            }
-
+    fun buildChartData(meals: List<Meal1>): List<Pair<String, Double>> {
+        return meals.filter { meal ->
             val typeMatch = when (selectedType) {
-                "Expenditure" -> !meal.item.startsWith("Receipt") && meal.item !in listOf("Deposit", "Transfer In", "Transfer Out")
-                "Transfer In / Receipt" -> meal.item.startsWith("Receipt") || meal.item in listOf("Deposit", "Transfer In")
-                "Transfer Out" -> meal.item == "Transfer Out" || meal.price < 0
+                "Expenditure" -> !isTransferItem(meal.item) && !isReceiptOrDepositItem(meal.item) && meal.price > 0
+                "Transfer" -> isTransferItem(meal.item)
+                "Receipt / Deposit" -> isReceiptOrDepositItem(meal.item)
                 else -> true
             }
-
-            dateMatch && typeMatch
+            matchesDate(meal) && typeMatch
         }
-    }
-
-    // Group filtered meals by item and sum absolute prices for chart visualization
-    val itemPriceMap = remember(filteredMeals) {
-        filteredMeals.groupBy { it.item }
+            .groupBy { meal ->
+                when {
+                    meal.item.startsWith("Transfer:", ignoreCase = true) -> meal.item
+                    isTransferItem(meal.item) || isReceiptOrDepositItem(meal.item) -> "${meal.item} (${meal.name})"
+                    else -> meal.item
+                }
+            }
             .mapValues { entry -> entry.value.sumOf { abs(it.price) } }
             .filter { it.value > 0 }
+            .toList()
+            .sortedByDescending { it.second }
     }
 
-    val chartData = remember(itemPriceMap) {
-        itemPriceMap.toList().sortedByDescending { it.second }
+    val personalChartData = remember(personalSourceMeals, selectedMonth, selectedYear, selectedDate, selectedType) {
+        buildChartData(personalSourceMeals)
+    }
+
+    val groupChartData = remember(groupSourceMeals, selectedMonth, selectedYear, selectedDate, selectedType) {
+        buildChartData(groupSourceMeals)
     }
 
     val colors = remember {
@@ -279,6 +327,31 @@ fun MealPieChart(viewModel: MealViewModel = viewModel()) {
                             )
                         }
 
+                        // Source Scope Dropdown (All / Personal / Group)
+                        var expandedSource by remember { mutableStateOf(false) }
+                        Box {
+                            OutlinedButton(
+                                onClick = { expandedSource = true },
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Scope: $selectedSource", fontSize = 12.sp, color = Color(0xFF1565C0))
+                            }
+                            DropdownMenu(
+                                expanded = expandedSource,
+                                onDismissRequest = { expandedSource = false }
+                            ) {
+                                sourceOptions.forEach { s ->
+                                    DropdownMenuItem(
+                                        text = { Text(s) },
+                                        onClick = {
+                                            selectedSource = s
+                                            expandedSource = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         // Transaction Type Dropdown
                         var expandedType by remember { mutableStateOf(false) }
                         Box {
@@ -331,38 +404,102 @@ fun MealPieChart(viewModel: MealViewModel = viewModel()) {
                 }
             }
 
-            // Interactive Chart Card
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                modifier = Modifier.fillMaxWidth()
+            // 1. Personal Pie Chart Card
+            if (selectedSource == "Both" || selectedSource == "Personal") {
+                PieChartSectionCard(
+                    title = "💳 Personal ($selectedType)",
+                    accentColor = Color(0xFF1565C0),
+                    badgeBg = Color(0xFFE3F2FD),
+                    emptyMessage = "No personal $selectedType transactions found for the selected period.",
+                    chartData = personalChartData,
+                    colors = colors
+                )
+            }
+
+            // 2. Group Pie Chart Card
+            if (selectedSource == "Both" || selectedSource == "Group") {
+                PieChartSectionCard(
+                    title = "👥 Group ($selectedType)",
+                    accentColor = Color(0xFF0F766E),
+                    badgeBg = Color(0xFFCCFBF1),
+                    emptyMessage = "No group $selectedType transactions found for the selected period.",
+                    chartData = groupChartData,
+                    colors = colors
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PieChartSectionCard(
+    title: String,
+    accentColor: Color,
+    badgeBg: Color,
+    emptyMessage: String,
+    chartData: List<Pair<String, Double>>,
+    colors: List<Color>
+) {
+    val totalAmount = remember(chartData) { chartData.sumOf { it.second } }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = badgeBg
+                ) {
+                    Text(
+                        text = "₹${"%.0f".format(totalAmount)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accentColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (chartData.isEmpty()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp)
+                        .height(110.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (chartData.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No transactions found for the selected filters.",
-                                color = Color.Gray,
-                                fontSize = 13.sp
-                            )
-                        }
-                    } else {
-                        InteractivePieChart(
-                            data = chartData,
-                            colors = colors
-                        )
-                    }
+                    Text(
+                        text = emptyMessage,
+                        color = Color.Gray,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
                 }
+            } else {
+                InteractivePieChart(
+                    data = chartData,
+                    colors = colors
+                )
             }
         }
     }

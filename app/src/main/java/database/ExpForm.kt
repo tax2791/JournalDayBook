@@ -44,14 +44,17 @@ fun ExpForm(
     onSaveComplete: () -> Unit = {}
 ) {
     val membersState by viewModel.allMembers.collectAsState(initial = null)
-    val members = membersState ?: emptyList()
+    val allMembers = membersState ?: emptyList()
+    val personalAccounts = remember(allMembers) {
+        allMembers.filter { it.type == "Personal Account" }
+    }
     val isMembersLoaded = membersState != null
     val allMeals1 by viewModel.allMeals1.observeAsState(emptyList())
 
     var showNoMemberDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(membersState) {
-        if (membersState != null && membersState!!.isEmpty()) {
+        if (membersState != null && personalAccounts.isEmpty()) {
             showNoMemberDialog = true
         }
     }
@@ -298,8 +301,8 @@ fun ExpForm(
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // If no member or account found in EntityTable, show redirect warning card
-                        if (isMembersLoaded && members.isEmpty()) {
+                        // If no personal account found in EntityTable, show redirect warning card
+                        if (isMembersLoaded && personalAccounts.isEmpty()) {
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -329,12 +332,12 @@ fun ExpForm(
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
                                             Text(
-                                                text = "No Members or Accounts Found",
+                                                text = "No Personal Accounts Found",
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.onErrorContainer
                                             )
                                             Text(
-                                                text = "Tap here to add a member or personal account in MemberForm",
+                                                text = "Add a Personal Account here. For Group Members, use Group Expenses.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
                                             )
@@ -352,7 +355,7 @@ fun ExpForm(
                         }
                         // ==================== REGULAR EXPENDITURE FIELDS ====================
                         if (formMode == "Regular Expenditure") {
-                            // NAME DROPDOWN
+                            // NAME DROPDOWN (Personal Accounts Only)
                             ExposedDropdownMenuBox(
                                 expanded = expandedName,
                                 onExpandedChange = { expandedName = !expandedName }
@@ -360,7 +363,7 @@ fun ExpForm(
                                 OutlinedTextField(
                                     value = selectedName,
                                     onValueChange = {},
-                                    label = { Text("Select Name / Account") },
+                                    label = { Text("Select Personal Account") },
                                     readOnly = true,
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedName) },
                                     modifier = Modifier
@@ -372,7 +375,7 @@ fun ExpForm(
                                     expanded = expandedName,
                                     onDismissRequest = { expandedName = false }
                                 ) {
-                                    members.forEach { member ->
+                                    personalAccounts.forEach { member ->
                                         DropdownMenuItem(
                                             text = { Text(member.name) },
                                             onClick = {
@@ -468,7 +471,7 @@ fun ExpForm(
                                     expanded = expandedFromAccount,
                                     onDismissRequest = { expandedFromAccount = false }
                                 ) {
-                                    members.forEach { member ->
+                                    personalAccounts.forEach { member ->
                                         DropdownMenuItem(
                                             text = { Text(member.name) },
                                             onClick = {
@@ -499,7 +502,7 @@ fun ExpForm(
                                     expanded = expandedToAccount,
                                     onDismissRequest = { expandedToAccount = false }
                                 ) {
-                                    members.filter { it.name != fromAccount }.forEach { member ->
+                                    personalAccounts.filter { it.name != fromAccount }.forEach { member ->
                                         DropdownMenuItem(
                                             text = { Text(member.name) },
                                             onClick = {
@@ -540,7 +543,7 @@ fun ExpForm(
                                 OutlinedTextField(
                                     value = selectedName,
                                     onValueChange = {},
-                                    label = { Text("Select Account / Member") },
+                                    label = { Text("Select Personal Account") },
                                     readOnly = true,
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedName) },
                                     modifier = Modifier
@@ -552,7 +555,7 @@ fun ExpForm(
                                     expanded = expandedName,
                                     onDismissRequest = { expandedName = false }
                                 ) {
-                                    members.forEach { member ->
+                                    personalAccounts.forEach { member ->
                                         DropdownMenuItem(
                                             text = { Text(member.name) },
                                             onClick = {
@@ -869,7 +872,7 @@ fun ExpForm(
                     }
                 },
                 text = {
-                    Text("No members or personal accounts were found in EntityTable. You need to create at least one member or personal account before adding expenditures, transfers, or receipts.")
+                    Text("No Personal Accounts were found. Create a Personal Account to record personal expenses, transfers, or receipts. (For Group Members, use Group Expenses & Split.)")
                 },
                 confirmButton = {
                     Button(
@@ -881,7 +884,7 @@ fun ExpForm(
                     ) {
                         Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Member / Account")
+                        Text("Add Personal Account")
                     }
                 },
                 dismissButton = {

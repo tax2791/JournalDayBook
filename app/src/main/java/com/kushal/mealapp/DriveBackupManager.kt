@@ -5,6 +5,7 @@ package com.kushal.mealapp
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -186,6 +187,82 @@ object DriveBackupManager {
         }
     }
 
+    private fun isValidSqliteFile(file: File): Boolean {
+        if (!file.exists() || file.length() < MIN_VALID_DB_SIZE) return false
+        return try {
+            val header = ByteArray(16)
+            file.inputStream().use { input ->
+                if (input.read(header) < 16) return false
+            }
+            String(header, Charsets.US_ASCII) == "SQLite format 3\u0000"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun replaceLocalDatabaseFromTemp(context: Context, tempFile: File): Boolean {
+        if (!isValidSqliteFile(tempFile)) {
+            tempFile.delete()
+            return false
+        }
+        val dbFile = context.getDatabasePath("app_database")
+        MyApp.clearDatabaseInstance()
+        listOf(
+            dbFile,
+            File(dbFile.parent, "app_database-shm"),
+            File(dbFile.parent, "app_database-wal")
+        ).forEach { if (it.exists()) it.delete() }
+
+        tempFile.copyTo(dbFile, overwrite = true)
+        tempFile.delete()
+        return true
+    }
+
+    /** 📤 Offline Export: Export local Room database to a user-selected mobile file URI */
+    suspend fun exportDatabaseToUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            // Ensure DB file is initialized before copying
+            MyApp.getDatabase(context).openHelper.readableDatabase
+            val dbFile = context.getDatabasePath("app_database")
+            if (!dbFile.exists() || dbFile.length() < MIN_VALID_DB_SIZE) {
+                Log.e(TAG, "Local database missing or invalid for export")
+                return@withContext false
+            }
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                dbFile.inputStream().use { input ->
+                    input.copyTo(out)
+                }
+            } ?: return@withContext false
+            Log.d(TAG, "Offline database exported (${dbFile.length()} bytes)")
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Offline export failed", e)
+            false
+        }
+    }
+
+    /** 📥 Offline Import: Import and validate a Room database from a mobile file URI */
+    suspend fun importDatabaseFromUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val tempFile = File(context.cacheDir, "temp_local_restore.db")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempFile).use { out ->
+                    input.copyTo(out)
+                }
+            } ?: return@withContext false
+
+            val replaced = replaceLocalDatabaseFromTemp(context, tempFile)
+            if (replaced) {
+                Log.d(TAG, "Offline database imported successfully")
+            }
+            replaced
+        } catch (e: Exception) {
+            Log.e(TAG, "Offline import failed", e)
+            if (tempFile.exists()) tempFile.delete()
+            false
+        }
+    }
+
     /** 👆 Manual Restore: Restore database from Drive */
     suspend fun restoreDatabaseFromDrive(account: GoogleSignInAccount, context: Context): Boolean = withContext(Dispatchers.IO) {
         _isSyncing.value = true
@@ -196,19 +273,11 @@ object DriveBackupManager {
             val tempFile = File(context.cacheDir, "temp_restore.db")
             driveService.files().get(fileId).executeMediaAndDownloadTo(FileOutputStream(tempFile))
 
-            if (tempFile.length() < MIN_VALID_DB_SIZE) {
-                tempFile.delete()
-                return@withContext false
+            val replaced = replaceLocalDatabaseFromTemp(context, tempFile)
+            if (replaced) {
+                Log.d(TAG, "Database restored successfully")
             }
-
-            val dbFile = context.getDatabasePath("app_database")
-            MyApp.clearDatabaseInstance()
-            listOf(dbFile, File(dbFile.parent, "app_database-shm"), File(dbFile.parent, "app_database-wal")).forEach { if (it.exists()) it.delete() }
-
-            tempFile.copyTo(dbFile, overwrite = true)
-            tempFile.delete()
-            Log.d(TAG, "Database restored successfully")
-            return@withContext true
+            return@withContext replaced
         } catch (e: UserRecoverableAuthIOException) {
             throw e
         } catch (e: Exception) {
@@ -216,6 +285,22 @@ object DriveBackupManager {
             return@withContext false
         } finally {
             _isSyncing.value = false
+        }
+    }
+
+    /** Delete existing backup from Google Drive appDataFolder */
+    suspend fun deleteDriveBackup(account: GoogleSignInAccount, context: Context): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val driveService = getDriveService(account, context)
+            val fileId = findExistingBackup(driveService) ?: return@withContext true
+            driveService.files().delete(fileId).execute()
+            Log.d(TAG, "Drive backup deleted successfully")
+            true
+        } catch (e: UserRecoverableAuthIOException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete Drive backup", e)
+            false
         }
     }
 

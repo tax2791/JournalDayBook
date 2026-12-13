@@ -44,8 +44,12 @@ object MemberReportExporter {
             csvContent.append("Generated On,\"${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}\"\n\n")
 
             // Section 1: Member Summary Table
+            val hasTransferCol = reportDataList.any { it.transfer != 0.0 }
             csvContent.append("Member Summary\n")
-            csvContent.append("Name,Opening Balance,Transfer In,Expenditure,Transfer Out,Closing Balance\n")
+            csvContent.append(
+                if (hasTransferCol) "Name,Opening Balance,Deposit / Paid,Exp. Share,Transfer,Closing Balance\n"
+                else "Name,Opening Balance,Transfer In,Expenditure,Transfer Out,Closing Balance\n"
+            )
 
             var totalOp = 0.0
             var totalTrIn = 0.0
@@ -55,13 +59,14 @@ object MemberReportExporter {
 
             reportDataList.forEach { data ->
                 val name = "\"${data.member.name.replace("\"", "\"\"")}\""
+                val fourthVal = if (hasTransferCol) data.transfer else data.transferOut
                 csvContent.append(
-                    "$name,${formatVal(data.openingBalance)},${formatVal(data.transferIn)},${formatVal(data.expenditure)},${formatVal(data.transferOut)},${formatVal(data.closingBalance)}\n"
+                    "$name,${formatVal(data.openingBalance)},${formatVal(data.transferIn)},${formatVal(data.expenditure)},${formatVal(fourthVal)},${formatVal(data.closingBalance)}\n"
                 )
                 totalOp += data.openingBalance
                 totalTrIn += data.transferIn
                 totalExp += data.expenditure
-                totalTrOut += data.transferOut
+                totalTrOut += fourthVal
                 totalCl += data.closingBalance
             }
 
@@ -210,8 +215,13 @@ object MemberReportExporter {
             var canvas = page.canvas
 
             // ================= SECTION 1: MEMBER FINANCIAL ACCOUNT REPORT =================
+            val hasTransferCol = reportDataList.any { it.transfer != 0.0 }
             val colWidths1 = floatArrayOf(128f, 75f, 80f, 80f, 80f, 80f)
-            val colHeaders1 = arrayOf("Name", "Op. Bal", "Tr. In", "Exp.", "Tr. Out", "Cl. Bal")
+            val colHeaders1 = if (hasTransferCol) {
+                arrayOf("Name", "Op. Bal", "Deposit", "Exp. Share", "Transfer", "Cl. Bal")
+            } else {
+                arrayOf("Name", "Op. Bal", "Tr. In", "Exp.", "Tr. Out", "Cl. Bal")
+            }
 
             fun drawHeader1(c: Canvas) {
                 c.drawText("MEMBER FINANCIAL ACCOUNT REPORT", marginLeft, 45f, titlePaint)
@@ -242,10 +252,11 @@ object MemberReportExporter {
             var totalCl = 0.0
 
             reportDataList.forEachIndexed { index, data ->
+                val fourthVal = if (hasTransferCol) data.transfer else data.transferOut
                 totalOp += data.openingBalance
                 totalTrIn += data.transferIn
                 totalExp += data.expenditure
-                totalTrOut += data.transferOut
+                totalTrOut += fourthVal
                 totalCl += data.closingBalance
 
                 if (currentY + rowHeight > bottomMargin) {
@@ -273,7 +284,7 @@ object MemberReportExporter {
                     formatVal(data.openingBalance),
                     formatVal(data.transferIn),
                     formatVal(data.expenditure),
-                    formatVal(data.transferOut),
+                    formatVal(fourthVal),
                     formatVal(data.closingBalance)
                 )
 

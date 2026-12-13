@@ -39,15 +39,221 @@ import java.util.Date
 import java.util.Calendar
 import java.util.Locale
 
+private data class NormalizedGroupEntry(
+    val groupKey: String,
+    val memberName: String,
+    val isExpenditure: Boolean,
+    val isTransfer: Boolean,
+    val receiverName: String = "",
+    val amount: Double,
+    val date: Date
+)
+
+/**
+ * Calculates divided group expenditures, member deposits/paid credits, and member-to-member transfers.
+ * - Any expenditure paid by a member is credited to that member's deposit/paid total (Tr. In).
+ * - Total group expenditure is divided equally among all active members in the group (Exp.).
+ * - A transfer from Member A to Member B adds +amount to A's Transfer and -amount to B's Transfer.
+ */
+fun calculateGroupMemberReports(
+    activeMembers: List<Member>,
+    allGroupTransactions: List<GroupTransaction>,
+    legacyMeals: List<Meal1>,
+    fromDateObj: Date,
+    toDateObj: Date
+): List<MemberReportData> {
+    if (activeMembers.isEmpty()) return emptyList()
+
+    val distinctNonBlankGroups = activeMembers
+        .mapNotNull { it.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } }
+        .distinct()
+    val useSinglePool = distinctNonBlankGroups.size <= 1
+
+    fun groupKeyForMember(member: Member): String {
+        return if (useSinglePool) "ALL"
+        else member.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
+    }
+
+    fun groupKeyForName(groupName: String): String {
+        return if (useSinglePool) "ALL"
+        else groupName.trim().ifEmpty { "Default Group" }
+    }
+
+    val activeMemberNames = activeMembers.map { it.name }.toSet()
+    val entries = mutableListOf<NormalizedGroupEntry>()
+
+    allGroupTransactions.forEach { tx ->
+        when (tx.transactionType) {
+            "TRANSFER" -> {
+                entries.add(
+                    NormalizedGroupEntry(
+                        groupKey = groupKeyForName(tx.groupName),
+                        memberName = tx.memberName,
+                        isExpenditure = false,
+                        isTransfer = true,
+                        receiverName = tx.category,
+                        amount = tx.amount,
+                        date = tx.date
+                    )
+                )
+            }
+            "EXPENDITURE" -> {
+                entries.add(
+                    NormalizedGroupEntry(
+                        groupKey = groupKeyForName(tx.groupName),
+                        memberName = tx.memberName,
+                        isExpenditure = true,
+                        isTransfer = false,
+                        amount = tx.amount,
+                        date = tx.date
+                    )
+                )
+            }
+            else -> { // DEPOSIT
+                entries.add(
+                    NormalizedGroupEntry(
+                        groupKey = groupKeyForName(tx.groupName),
+                        memberName = tx.memberName,
+                        isExpenditure = false,
+                        isTransfer = false,
+                        amount = tx.amount,
+                        date = tx.date
+                    )
+                )
+            }
+        }
+    }
+
+    legacyMeals.forEach { meal ->
+        if (meal.name in activeMemberNames) {
+            val member = activeMembers.firstOrNull { it.name == meal.name }
+            val gKey = if (member != null) groupKeyForMember(member) else "ALL"
+            val isTransferOut = meal.item.equals("Transfer Out", ignoreCase = true)
+            val isTransferIn = meal.item.equals("Transfer In", ignoreCase = true)
+            val isDepositOrReceipt = meal.item.startsWith("Receipt", ignoreCase = true) ||
+                meal.item.equals("Deposit", ignoreCase = true)
+
+            when {
+                isTransferOut -> {
+                    // Sender paid money to another member -> +amount transfer adjustment for sender
+                    entries.add(
+                        NormalizedGroupEntry(
+                            groupKey = gKey,
+                            memberName = meal.name,
+                            isExpenditure = false,
+                            isTransfer = true,
+                            receiverName = "",
+                            amount = kotlin.math.abs(meal.price),
+                            date = meal.date
+                        )
+                    )
+                }
+                isTransferIn -> {
+                    // Receiver got money from another member -> -amount transfer adjustment for receiver
+                    entries.add(
+                        NormalizedGroupEntry(
+                            groupKey = gKey,
+                            memberName = "",
+                            isExpenditure = false,
+                            isTransfer = true,
+                            receiverName = meal.name,
+                            amount = kotlin.math.abs(meal.price),
+                            date = meal.date
+                        )
+                    )
+                }
+                isDepositOrReceipt -> {
+                    entries.add(
+                        NormalizedGroupEntry(
+                            groupKey = gKey,
+                            memberName = meal.name,
+                            isExpenditure = false,
+                            isTransfer = false,
+                            amount = meal.price,
+                            date = meal.date
+                        )
+                    )
+                }
+                else -> {
+                    entries.add(
+                        NormalizedGroupEntry(
+                            groupKey = gKey,
+                            memberName = meal.name,
+                            isExpenditure = true,
+                            isTransfer = false,
+                            amount = meal.price,
+                            date = meal.date
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun computeTransferNet(memberName: String, startMs: Long, endMs: Long): Double {
+        var net = 0.0
+        entries.forEach { e ->
+            if (e.isTransfer && e.date.time >= startMs && e.date.time < endMs) {
+                if (e.memberName == memberName) net += e.amount
+                if (e.receiverName == memberName) net -= e.amount
+            }
+        }
+        return net
+    }
+
+    return activeMembers.map { member ->
+        val gKey = groupKeyForMember(member)
+        val groupSize = activeMembers.count { groupKeyForMember(it) == gKey }.coerceAtLeast(1)
+
+        val priorGroupExp = entries
+            .filter { it.isExpenditure && it.groupKey == gKey && it.date.time < fromDateObj.time }
+            .sumOf { it.amount }
+        val priorMemberCredit = entries
+            .filter { !it.isTransfer && it.memberName == member.name && it.date.time < fromDateObj.time }
+            .sumOf { it.amount }
+        val priorTransferNet = computeTransferNet(member.name, Long.MIN_VALUE, fromDateObj.time)
+
+        val baseOpeningBalance = if (member.joinDate != null && member.joinDate.time > toDateObj.time) {
+            0.0
+        } else {
+            member.openingBalance
+        }
+
+        val effectiveOpening = baseOpeningBalance + priorMemberCredit - (priorGroupExp / groupSize.toDouble()) + priorTransferNet
+
+        val periodGroupExp = entries
+            .filter { it.isExpenditure && it.groupKey == gKey && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time }
+            .sumOf { it.amount }
+        val periodMemberCredit = entries
+            .filter { !it.isTransfer && it.memberName == member.name && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time }
+            .sumOf { it.amount }
+        val periodTransferNet = computeTransferNet(member.name, fromDateObj.time, toDateObj.time + 1L)
+
+        val dividedShare = periodGroupExp / groupSize.toDouble()
+        val closingBalance = effectiveOpening + periodMemberCredit - dividedShare + periodTransferNet
+
+        MemberReportData(
+            member = member,
+            openingBalance = effectiveOpening,
+            transferIn = periodMemberCredit,
+            expenditure = dividedShare,
+            transferOut = 0.0,
+            closingBalance = closingBalance,
+            transfer = periodTransferNet
+        )
+    }
+}
+
 @Composable
 fun GroupReportScreen(viewModel: MealViewModel) {
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
     val allMeals by viewModel.allMeals1.observeAsState(emptyList())
+    val allGroupTransactions by viewModel.allGroupTransactions.collectAsState(initial = emptyList())
 
     // State for filtering and formatting
     var selectedFormat by remember { mutableStateOf(ReportViewFormat.TABLE) }
-    var selectedColumns by remember { mutableStateOf(setOf("Op. Bal", "Cl. Bal")) }
-    val availableColumns = listOf("Op. Bal", "Tr. In", "Exp.", "Tr. Out", "Cl. Bal")
+    var selectedColumns by remember { mutableStateOf(setOf("Op. Bal", "Tr. In", "Exp.", "Transfer", "Cl. Bal")) }
+    val availableColumns = listOf("Op. Bal", "Tr. In", "Exp.", "Transfer", "Cl. Bal")
 
     val currentCal = remember { Calendar.getInstance() }
     var fromYear by remember { mutableIntStateOf(currentCal.get(Calendar.YEAR)) }
@@ -84,16 +290,60 @@ fun GroupReportScreen(viewModel: MealViewModel) {
         }
     }
 
-    val reportDataList = remember(activeMembers, allMeals, fromDateObj, toDateObj) {
-        activeMembers.map { member ->
-            calculateMemberReport(member, allMeals, fromDateObj, toDateObj)
-        }
+    val reportDataList = remember(activeMembers, allGroupTransactions, allMeals, fromDateObj, toDateObj) {
+        calculateGroupMemberReports(
+            activeMembers = activeMembers,
+            allGroupTransactions = allGroupTransactions,
+            legacyMeals = allMeals,
+            fromDateObj = fromDateObj,
+            toDateObj = toDateObj
+        )
     }
 
-    val relatedTransactions = remember(allMeals, activeMembers, fromDateObj, toDateObj) {
+    val combinedGroupMeals = remember(allMeals, allGroupTransactions, activeMembers) {
         val activeNames = activeMembers.map { it.name }.toSet()
-        allMeals.filter { meal ->
-            meal.name in activeNames && meal.date.time >= fromDateObj.time && meal.date.time <= toDateObj.time
+        val legacyGroupMeals = allMeals.filter { it.name in activeNames }
+        val newGroupMeals = allGroupTransactions.flatMap { tx ->
+            when (tx.transactionType) {
+                "TRANSFER" -> listOf(
+                    Meal1(
+                        id = tx.id.toInt(),
+                        name = tx.memberName,
+                        item = "Transfer to ${tx.category}",
+                        expenditure = tx.description.ifBlank { "Member Transfer" },
+                        price = tx.amount,
+                        meal = 0,
+                        date = tx.date
+                    ),
+                    Meal1(
+                        id = -tx.id.toInt(),
+                        name = tx.category,
+                        item = "Transfer from ${tx.memberName}",
+                        expenditure = tx.description.ifBlank { "Member Transfer" },
+                        price = -tx.amount,
+                        meal = 0,
+                        date = tx.date
+                    )
+                )
+                else -> listOf(
+                    Meal1(
+                        id = tx.id.toInt(),
+                        name = tx.memberName.ifBlank { "Group Pool" },
+                        item = if (tx.transactionType == "DEPOSIT") "Deposit" else "${tx.category} (Group)",
+                        expenditure = tx.description.ifBlank { tx.category },
+                        price = tx.amount,
+                        meal = 0,
+                        date = tx.date
+                    )
+                )
+            }
+        }
+        legacyGroupMeals + newGroupMeals
+    }
+
+    val relatedTransactions = remember(combinedGroupMeals, fromDateObj, toDateObj) {
+        combinedGroupMeals.filter { meal ->
+            meal.date.time >= fromDateObj.time && meal.date.time <= toDateObj.time
         }.sortedBy { it.date }
     }
 
@@ -333,8 +583,8 @@ fun GroupReportScreen(viewModel: MealViewModel) {
             Box(modifier = Modifier.weight(1f)) {
                 AnimatedContent(targetState = selectedFormat, label = "GroupViewFormatAnimation") { format ->
                     when (format) {
-                        ReportViewFormat.TABLE -> TableView(reportDataList, allMeals, fromDateObj, toDateObj, selectedColumns)
-                        ReportViewFormat.CARDS -> VerticalCardView(reportDataList, allMeals, fromDateObj, toDateObj)
+                        ReportViewFormat.TABLE -> TableView(reportDataList, combinedGroupMeals, fromDateObj, toDateObj, selectedColumns)
+                        ReportViewFormat.CARDS -> VerticalCardView(reportDataList, combinedGroupMeals, fromDateObj, toDateObj, showTransferColumn = true)
                     }
                 }
             }

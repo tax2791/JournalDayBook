@@ -236,6 +236,88 @@ class MealViewModel(private val mealDao: MealDao) : ViewModel() {
         }
     }
 
+    // 🧮 Smart AI Calculator Memory & History (Room DB)
+    val calculatorMemoryValue: Flow<Double> = mealDao.observeCalculatorRegister().map { it?.result ?: 0.0 }
+    val calculatorHistory: Flow<List<CalculatorMemory>> = mealDao.getCalculatorHistory()
+
+    fun addToCalculatorMemory(delta: Double, context: Context? = null) {
+        viewModelScope.launch {
+            val current = mealDao.getCalculatorRegisterOnce()
+            val updatedVal = (current?.result ?: 0.0) + delta
+            val row = CalculatorMemory(
+                id = current?.id ?: 0L,
+                expression = "MEMORY_REGISTER",
+                result = updatedVal,
+                isRegister = true,
+                updatedAt = System.currentTimeMillis()
+            )
+            mealDao.insertCalculatorMemory(row)
+            if (context != null) DriveBackupManager.syncAutomatically(context)
+        }
+    }
+
+    fun clearCalculatorMemory(context: Context? = null) {
+        viewModelScope.launch {
+            val current = mealDao.getCalculatorRegisterOnce()
+            if (current != null) {
+                mealDao.insertCalculatorMemory(
+                    current.copy(result = 0.0, updatedAt = System.currentTimeMillis())
+                )
+                if (context != null) DriveBackupManager.syncAutomatically(context)
+            }
+        }
+    }
+
+    fun saveCalculatorEntry(expression: String, result: Double, context: Context? = null) {
+        viewModelScope.launch {
+            mealDao.insertCalculatorMemory(
+                CalculatorMemory(
+                    expression = expression.trim(),
+                    result = result,
+                    isRegister = false,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            if (context != null) DriveBackupManager.syncAutomatically(context)
+        }
+    }
+
+    fun deleteCalculatorEntry(entry: CalculatorMemory) {
+        viewModelScope.launch {
+            mealDao.deleteCalculatorMemory(entry)
+        }
+    }
+
+    fun clearCalculatorHistory() {
+        viewModelScope.launch {
+            mealDao.clearCalculatorHistory()
+        }
+    }
+
+    // 👥 Group Transactions Flow & CRUD (Separate from Personal Accounts)
+    val allGroupTransactions: Flow<List<GroupTransaction>> = mealDao.getAllGroupTransactions()
+
+    fun addGroupTransaction(transaction: GroupTransaction, context: Context? = null) {
+        viewModelScope.launch {
+            mealDao.insertGroupTransaction(transaction)
+            if (context != null) DriveBackupManager.syncAutomatically(context)
+        }
+    }
+
+    fun updateGroupTransaction(transaction: GroupTransaction, context: Context? = null) {
+        viewModelScope.launch {
+            mealDao.updateGroupTransaction(transaction)
+            if (context != null) DriveBackupManager.syncAutomatically(context)
+        }
+    }
+
+    fun deleteGroupTransaction(transaction: GroupTransaction, context: Context? = null) {
+        viewModelScope.launch {
+            mealDao.deleteGroupTransaction(transaction)
+            if (context != null) DriveBackupManager.syncAutomatically(context)
+        }
+    }
+
     // Update methods for LiveData
     private fun updateMealCostPerPerson() {
         val mealCost = totalMealCost.value ?: 0.0

@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Card
@@ -51,15 +52,18 @@ import androidx.compose.material.OutlinedButton
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Scaffold
 import androidx.compose.material.ScrollableTabRow
+import androidx.compose.material.Surface
 import androidx.compose.material.Tab
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.TopAppBar
+import androidx.compose.material.rememberScaffoldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -193,23 +197,48 @@ enum class ConverterType(val title: String) {
 fun EMICalculatorPage(onBack: () -> Unit) {
     val currentOnBack by rememberUpdatedState(onBack)
     var currentTab by remember { mutableStateOf(ConverterType.EMI) }
+    val scaffoldState = rememberScaffoldState()
+    val scope = rememberCoroutineScope()
 
     BackHandler(enabled = true) {
-        if (currentTab != ConverterType.EMI) {
-            currentTab = ConverterType.EMI
-        } else {
-            currentOnBack()
+        when {
+            scaffoldState.drawerState.isOpen -> scope.launch { scaffoldState.drawerState.close() }
+            currentTab != ConverterType.EMI -> currentTab = ConverterType.EMI
+            else -> currentOnBack()
         }
     }
 
     Scaffold(
+        scaffoldState = scaffoldState,
         topBar = {
             TopAppBar(
                 title = { Text("Smart Converter Hub", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = { scope.launch { scaffoldState.drawerState.open() } }) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Open Converter Menu",
+                            tint = Color.White
+                        )
+                    }
+                },
                 backgroundColor = Color(0xFF1565C0),
                 contentColor = Color.White,
                 modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
                 elevation = 0.dp
+            )
+        },
+        drawerContent = {
+            ConverterHubDrawerContent(
+                currentTab = currentTab,
+                onSelectTab = { tab ->
+                    currentTab = tab
+                    scope.launch { scaffoldState.drawerState.close() }
+                },
+                onBackHome = {
+                    scope.launch { scaffoldState.drawerState.close() }
+                    currentOnBack()
+                }
             )
         }
     ) { paddingValues ->
@@ -333,6 +362,150 @@ fun EMICalculatorPage(onBack: () -> Unit) {
 
             Spacer(modifier = Modifier.height(4.dp))
             BannerAdView()
+        }
+    }
+}
+
+@Composable
+private fun ConverterHubDrawerContent(
+    currentTab: ConverterType,
+    onSelectTab: (ConverterType) -> Unit,
+    onBackHome: () -> Unit
+) {
+    val financialTabs = listOf(
+        ConverterType.EMI to "🏦",
+        ConverterType.SIP to "📈",
+        ConverterType.INTEREST to "💰"
+    )
+    val utilityTabs = listOf(
+        ConverterType.AGE to "🎂",
+        ConverterType.FOREX to "💱",
+        ConverterType.WEATHER to "🌤️"
+    )
+    val unitTabs = listOf(
+        ConverterType.LENGTH to "📏",
+        ConverterType.WEIGHT to "⚖️",
+        ConverterType.TEMPERATURE to "🌡️"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF8FAFC))
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0xFF0F2942), Color(0xFF1565C0), Color(0xFF0288D1))
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Column {
+                Text(
+                    text = "📊 Smart Converter Hub",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Financial, Date & Unit Tools",
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DrawerSectionLabel("FINANCIAL CALCULATORS")
+            financialTabs.forEach { (tab, emoji) ->
+                ConverterDrawerItem(tab, emoji, currentTab == tab) { onSelectTab(tab) }
+            }
+
+            Divider(modifier = Modifier.padding(vertical = 6.dp), color = Color(0xFFE2E8F0))
+            DrawerSectionLabel("DATE & LIVE TOOLS")
+            utilityTabs.forEach { (tab, emoji) ->
+                ConverterDrawerItem(tab, emoji, currentTab == tab) { onSelectTab(tab) }
+            }
+
+            Divider(modifier = Modifier.padding(vertical = 6.dp), color = Color(0xFFE2E8F0))
+            DrawerSectionLabel("UNIT CONVERTERS")
+            unitTabs.forEach { (tab, emoji) ->
+                ConverterDrawerItem(tab, emoji, currentTab == tab) { onSelectTab(tab) }
+            }
+
+            Divider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFE2E8F0))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFFFEBEE),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onBackHome() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color(0xFFC62828), modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Back to Home",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFC62828)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerSectionLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        color = Color(0xFF64748B),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun ConverterDrawerItem(
+    tab: ConverterType,
+    emoji: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) Color(0xFFE0F2FE) else Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(emoji, fontSize = 17.sp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = tab.title,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color(0xFF0369A1) else Color(0xFF1E293B)
+            )
         }
     }
 }

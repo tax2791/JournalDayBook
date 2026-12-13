@@ -4,12 +4,17 @@ package com.kushal.mealapp
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.ManagedActivityResultLauncher
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,26 +24,36 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +74,9 @@ import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 
 @Composable
@@ -66,6 +84,7 @@ fun GoogleSignInScreenContent(
     account: GoogleSignInAccount? = null,
     signIn: () -> Unit,
     signOut: () -> Unit,
+    deleteAccount: ((deleteDriveBackup: Boolean, onDone: (Boolean, String?) -> Unit) -> Unit)? = null,
     authLauncher: ManagedActivityResultLauncher<Intent, ActivityResult>? = null
 ) {
     val context = LocalContext.current
@@ -74,10 +93,41 @@ fun GoogleSignInScreenContent(
 
     var restoring by remember { mutableStateOf(false) }
     var isBackingUp by remember { mutableStateOf(false) }
+    var isExportingLocal by remember { mutableStateOf(false) }
+    var isImportingLocal by remember { mutableStateOf(false) }
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deleteDriveBackupChecked by remember { mutableStateOf(true) }
     var autoSyncEnabled by remember { mutableStateOf(DriveBackupManager.isAutoSyncEnabled(context)) }
     var isProUser by remember { mutableStateOf(DriveBackupManager.isProUser(context)) }
     var expenseMonthsCount by remember { mutableStateOf(0) }
     var requiresProForBackup by remember { mutableStateOf(false) }
+
+    val exportDbLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isExportingLocal = true
+                val ok = DriveBackupManager.exportDatabaseToUri(context, uri)
+                isExportingLocal = false
+                Toast.makeText(
+                    context,
+                    if (ok) "Database exported to mobile storage ✅" else "Failed to export database",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    val importDbLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingImportUri = uri
+        }
+    }
 
     val activeAccount = account ?: GoogleSignIn.getLastSignedInAccount(context)
     val firebaseUser = remember(activeAccount) { FirebaseAuth.getInstance().currentUser }
@@ -111,13 +161,16 @@ fun GoogleSignInScreenContent(
         modifier = Modifier
             .fillMaxSize()
             .background(surfaceColor)
-            .padding(24.dp),
+            .systemBarsPadding()
+            .padding(20.dp),
         color = surfaceColor
     ) {
         Column(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
         ) {
             // Header Card
             Card(
@@ -383,9 +436,219 @@ fun GoogleSignInScreenContent(
                                 Text("Restore from Drive")
                             }
                         }
+
+                        // --- Delete Account ---
+                        if (deleteAccount != null) {
+                            TextButton(
+                                onClick = { showDeleteAccountDialog = true },
+                                enabled = !isDeletingAccount && !isBackingUp && !restoring
+                            ) {
+                                if (isDeletingAccount) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFFD32F2F)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Deleting Account...", color = Color(0xFFD32F2F))
+                                } else {
+                                    Icon(
+                                        Icons.Default.DeleteForever,
+                                        contentDescription = null,
+                                        tint = Color(0xFFD32F2F)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Delete Account",
+                                        color = Color(0xFFD32F2F),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // --- Offline Mobile Database Export / Import (Works without Google Sign-In) ---
+            Card(
+                modifier = Modifier.fillMaxWidth(0.95f),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
+                border = BorderStroke(1.dp, Color(0xFFCBD5E1))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "📱 Offline Mobile Backup",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A)
+                    )
+                    Text(
+                        text = "Export or import your full offline database directly on your phone without Google Sign-In.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF64748B)
+                    )
+                    HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                exportDbLauncher.launch("JournalDayBook_Backup_$stamp.db")
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
+                            enabled = !isExportingLocal && !isImportingLocal
+                        ) {
+                            if (isExportingLocal) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Export DB", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { importDbLauncher.launch(arrayOf("*/*")) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF1565C0)),
+                            enabled = !isExportingLocal && !isImportingLocal
+                        ) {
+                            if (isImportingLocal) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color(0xFF1565C0)
+                                )
+                            } else {
+                                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Import DB", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    pendingImportUri?.let { uriToImport ->
+        AlertDialog(
+            onDismissRequest = { if (!isImportingLocal) pendingImportUri = null },
+            title = {
+                Text("Import Offline Database?", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+            },
+            text = {
+                Text(
+                    "Importing a backup file will replace your current local database and restart the app. Make sure the selected file is a valid Journal DayBook .db backup.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingImportUri = null
+                        scope.launch {
+                            isImportingLocal = true
+                            val ok = DriveBackupManager.importDatabaseFromUri(context, uriToImport)
+                            isImportingLocal = false
+                            if (ok) {
+                                Toast.makeText(context, "Database imported ✅ Restarting...", Toast.LENGTH_SHORT).show()
+                                val intent = Intent(context, HomeActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                }
+                                context.startActivity(intent)
+                            } else {
+                                Toast.makeText(context, "Invalid or corrupted database file", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
+                ) {
+                    Text("Import & Restore", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportUri = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog && deleteAccount != null) {
+        AlertDialog(
+            onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
+            title = {
+                Text(
+                    "Delete Google Account?",
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFD32F2F)
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "This permanently deletes your Firebase sign-in account and revokes Google access for this app. Your local device records will not be deleted.",
+                        fontSize = 13.sp
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { deleteDriveBackupChecked = !deleteDriveBackupChecked }
+                    ) {
+                        Checkbox(
+                            checked = deleteDriveBackupChecked,
+                            onCheckedChange = { deleteDriveBackupChecked = it }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Also delete Google Drive backup", fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        isDeletingAccount = true
+                        deleteAccount(deleteDriveBackupChecked) { success, errorMsg ->
+                            isDeletingAccount = false
+                            if (success) {
+                                Toast.makeText(context, "Account deleted successfully", Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(context, errorMsg ?: "Failed to delete account", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
+                ) {
+                    Text("Delete Permanently", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

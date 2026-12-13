@@ -7,8 +7,18 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Meal::class, Deposit::class, Meal1::class, Member::class, LoanRecord::class, LoanRepayment::class, SmartNote::class],
-    version = 3,
+    entities = [
+        Meal::class,
+        Deposit::class,
+        Meal1::class,
+        Member::class,
+        LoanRecord::class,
+        LoanRepayment::class,
+        SmartNote::class,
+        CalculatorMemory::class,
+        GroupTransaction::class
+    ],
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -76,5 +86,76 @@ val MIGRATION_1_3 = object : Migration(1, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_1_2.migrate(db)
         MIGRATION_2_3.migrate(db)
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `calculator_memory` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `expression` TEXT NOT NULL,
+                `result` REAL NOT NULL,
+                `isRegister` INTEGER NOT NULL DEFAULT 0,
+                `updatedAt` INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
+val MIGRATION_1_4 = object : Migration(1, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_1_3.migrate(db)
+        MIGRATION_3_4.migrate(db)
+    }
+}
+
+val MIGRATION_2_4 = object : Migration(2, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_2_3.migrate(db)
+        MIGRATION_3_4.migrate(db)
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `group_transaction` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `groupName` TEXT NOT NULL DEFAULT 'Default Group',
+                `memberName` TEXT NOT NULL DEFAULT '',
+                `transactionType` TEXT NOT NULL,
+                `category` TEXT NOT NULL DEFAULT 'General',
+                `description` TEXT NOT NULL DEFAULT '',
+                `amount` REAL NOT NULL,
+                `date` INTEGER NOT NULL,
+                `createdAt` INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
+val MIGRATION_3_5 = object : Migration(3, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_3_4.migrate(db)
+        MIGRATION_4_5.migrate(db)
+    }
+}
+
+val MIGRATION_2_5 = object : Migration(2, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_2_4.migrate(db)
+        MIGRATION_4_5.migrate(db)
+    }
+}
+
+val MIGRATION_1_5 = object : Migration(1, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_1_4.migrate(db)
+        MIGRATION_4_5.migrate(db)
     }
 }

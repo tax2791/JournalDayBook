@@ -41,9 +41,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +57,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -96,6 +99,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
@@ -1690,8 +1694,8 @@ fun HomeScreen(
                         )
 
                         OfflineActionCard(
-                            title = "Backup to Drive",
-                            subtitle = "Automatic Cloud Synchronization",
+                            title = "Backup & Restore",
+                            subtitle = "Google Drive Sync & Offline Mobile DB Export/Import",
                             iconEmoji = "☁️",
                             badgeColor = Color(0xFF1976D2),
                             bgColor = Color(0xFFE3F2FD),
@@ -1740,7 +1744,7 @@ fun HomeScreen(
                         )
 
                         // Smart AI Math Expression Box (Just below PRO Calculator & Converter)
-                        SmartMathCalculationBoxHome()
+                        SmartMathCalculationBoxHome(mealViewModel = mealViewModel)
 
                         Spacer(modifier = Modifier.height(6.dp))
 
@@ -1887,28 +1891,102 @@ fun HelpAndSuggestionCard() {
 }
 
 @Composable
-private fun SmartMathCalculationBoxHome() {
+private fun SmartMathCalculationBoxHome(mealViewModel: MealViewModel) {
+    SmartMathCalculationBoxShared(mealViewModel = mealViewModel)
+}
+
+@Composable
+internal fun SmartMathCalculationBoxShared(
+    mealViewModel: MealViewModel,
+    title: String = "Smart AI Calculator Box",
+    cardBg: Color = Color.White,
+    borderColor: Color = Color(0xFFE2E8F0),
+    accentColor: Color = Color(0xFF1565C0),
+    digitBg: Color = Color(0xFFECEFF1),
+    digitTextColor: Color = Color(0xFF263238)
+) {
+    val context = LocalContext.current
     var mathInput by remember { mutableStateOf("") }
     var showKeypad by remember { mutableStateOf(false) }
     var isFullScreen by remember { mutableStateOf(false) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
+
+    val memoryValue by mealViewModel.calculatorMemoryValue.collectAsState(initial = 0.0)
+    val memoryHistory by mealViewModel.calculatorHistory.collectAsState(initial = emptyList())
 
     val evalResult = remember(mathInput) {
         if (mathInput.isBlank()) null else database.evaluateMathExpression(mathInput)
+    }
+
+    fun handleMemoryAdd() {
+        val value = evalResult ?: return
+        mealViewModel.addToCalculatorMemory(value, context)
+        Toast.makeText(context, "M+ (${formatCalcNumber(value)}) saved", Toast.LENGTH_SHORT).show()
+    }
+
+    fun handleMemorySubtract() {
+        val value = evalResult ?: return
+        mealViewModel.addToCalculatorMemory(-value, context)
+        Toast.makeText(context, "M- (${formatCalcNumber(value)}) saved", Toast.LENGTH_SHORT).show()
+    }
+
+    fun handleMemoryRecall() {
+        val formatted = formatCalcNumber(memoryValue)
+        mathInput = appendValueToExpression(mathInput, formatted)
+    }
+
+    fun handleMemoryClear() {
+        mealViewModel.clearCalculatorMemory(context)
+        Toast.makeText(context, "Memory cleared", Toast.LENGTH_SHORT).show()
+    }
+
+    fun handleSaveToHistory() {
+        val value = evalResult ?: return
+        if (mathInput.isBlank()) return
+        mealViewModel.saveCalculatorEntry(mathInput, value, context)
+        Toast.makeText(context, "Saved to calculator memory", Toast.LENGTH_SHORT).show()
+    }
+
+    if (showHistoryDialog) {
+        CalculatorMemoryHistoryDialog(
+            memoryValue = memoryValue,
+            history = memoryHistory,
+            onRecallMemory = {
+                handleMemoryRecall()
+                showHistoryDialog = false
+            },
+            onClearMemory = { handleMemoryClear() },
+            onSelectHistory = { entry ->
+                mathInput = entry.expression
+                showHistoryDialog = false
+            },
+            onDeleteHistory = { entry -> mealViewModel.deleteCalculatorEntry(entry) },
+            onClearHistory = { mealViewModel.clearCalculatorHistory() },
+            onDismiss = { showHistoryDialog = false }
+        )
     }
 
     if (isFullScreen) {
         FullScreenSmartCalculatorDialog(
             mathInput = mathInput,
             evalResult = evalResult,
+            memoryValue = memoryValue,
+            historyCount = memoryHistory.size,
             onInputChange = { mathInput = it },
+            onMemoryAdd = ::handleMemoryAdd,
+            onMemorySubtract = ::handleMemorySubtract,
+            onMemoryRecall = ::handleMemoryRecall,
+            onMemoryClear = ::handleMemoryClear,
+            onSaveHistory = ::handleSaveToHistory,
+            onOpenHistory = { showHistoryDialog = true },
             onMinimize = { isFullScreen = false }
         )
     }
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.dp, borderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1920,17 +1998,31 @@ private fun SmartMathCalculationBoxHome() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Text("🤖 ", fontSize = 16.sp)
                     Text(
-                        text = "Smart AI Calculator Box",
+                        text = title,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1565C0)
+                        color = accentColor
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFF3E5F5),
+                        modifier = Modifier.clickable { showHistoryDialog = true }
+                    ) {
+                        Text(
+                            text = "📜 ${memoryHistory.size}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF7B1FA2),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = Color(0xFFE3F2FD),
@@ -1946,16 +2038,16 @@ private fun SmartMathCalculationBoxHome() {
                     }
 
                     Text(
-                        text = if (showKeypad) "⌨️ Keypad ▴" else "⌨️ Keypad ▾",
+                        text = if (showKeypad) "⌨️ ▴" else "⌨️ ▾",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1565C0),
+                        color = accentColor,
                         modifier = Modifier.clickable { showKeypad = !showKeypad }
                     )
 
                     if (mathInput.isNotEmpty()) {
                         Text(
-                            text = "Clear 🧹",
+                            text = "Clear",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFD32F2F),
@@ -1966,23 +2058,44 @@ private fun SmartMathCalculationBoxHome() {
             }
 
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Type or tap keypad (e.g. 50+25-80= or 150*2+500)",
-                fontSize = 11.sp,
-                color = Color.Gray
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Supports +, -, ×, ÷, x², √ & DB Memory",
+                    fontSize = 11.sp,
+                    color = Color.Gray
+                )
+                if (memoryValue != 0.0) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFE8F5E9),
+                        modifier = Modifier.clickable { handleMemoryRecall() }
+                    ) {
+                        Text(
+                            text = "M: ${formatCalcNumber(memoryValue)}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF2E7D32),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
                     value = mathInput,
                     onValueChange = { mathInput = it },
-                    placeholder = { Text("e.g. 50+25-80=", fontSize = 12.sp) },
+                    placeholder = { Text("e.g. 50+25² or √144", fontSize = 12.sp) },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF002B49)),
                     shape = RoundedCornerShape(10.dp),
@@ -2003,16 +2116,45 @@ private fun SmartMathCalculationBoxHome() {
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
                     )
+                }
+
+                if (evalResult != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFEDE7F6),
+                        modifier = Modifier.clickable { handleSaveToHistory() }
+                    ) {
+                        Text(
+                            text = "💾",
+                            fontSize = 16.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
 
             if (showKeypad) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 SmartMathKeypadHome(
-                    onKeyClick = { key -> mathInput += key },
-                    onClear = { mathInput = "" }
+                    canEvaluate = evalResult != null,
+                    digitBg = digitBg,
+                    digitTextColor = digitTextColor,
+                    onKeyClick = { key ->
+                        mathInput = when (key) {
+                            "x²" -> applySquareKey(mathInput)
+                            "√" -> applySqrtKey(mathInput)
+                            else -> mathInput + key
+                        }
+                    },
+                    onBackspace = { if (mathInput.isNotEmpty()) mathInput = mathInput.dropLast(1) },
+                    onClear = { mathInput = "" },
+                    onMemoryAdd = ::handleMemoryAdd,
+                    onMemorySubtract = ::handleMemorySubtract,
+                    onMemoryRecall = ::handleMemoryRecall,
+                    onMemoryClear = ::handleMemoryClear,
+                    onSaveHistory = ::handleSaveToHistory
                 )
             }
         }
@@ -2021,37 +2163,88 @@ private fun SmartMathCalculationBoxHome() {
 
 @Composable
 private fun SmartMathKeypadHome(
+    canEvaluate: Boolean,
+    digitBg: Color = Color(0xFFECEFF1),
+    digitTextColor: Color = Color(0xFF263238),
     onKeyClick: (String) -> Unit,
-    onClear: () -> Unit
+    onBackspace: () -> Unit,
+    onClear: () -> Unit,
+    onMemoryAdd: () -> Unit,
+    onMemorySubtract: () -> Unit,
+    onMemoryRecall: () -> Unit,
+    onMemoryClear: () -> Unit,
+    onSaveHistory: () -> Unit
 ) {
+    val utilityRow = listOf("M+", "M-", "MR", "MC", "(", ")", "💾")
     val keys = listOf(
-        listOf("C", "(", ")", "÷"),
+        listOf("C", "x²", "√", "÷"),
         listOf("7", "8", "9", "×"),
         listOf("4", "5", "6", "-"),
         listOf("1", "2", "3", "+"),
-        listOf("0", ".", "%", "=")
+        listOf("0", ".", "%", "⌫")
     )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            utilityRow.forEach { util ->
+                val isSave = util == "💾"
+                val enabled = if (util in listOf("M+", "M-", "💾")) canEvaluate else true
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = if (isSave) Color(0xFFEDE7F6) else Color(0xFFE0F2FE),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clickable(enabled = enabled) {
+                            when (util) {
+                                "M+" -> onMemoryAdd()
+                                "M-" -> onMemorySubtract()
+                                "MR" -> onMemoryRecall()
+                                "MC" -> onMemoryClear()
+                                "💾" -> onSaveHistory()
+                                else -> onKeyClick(util)
+                            }
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = util,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (!enabled) Color(0xFF94A3B8) else if (isSave) Color(0xFF6A1B9A) else Color(0xFF0369A1)
+                        )
+                    }
+                }
+            }
+        }
+
         keys.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 row.forEach { key ->
-                    val isOperator = key in listOf("÷", "×", "-", "+", "=", "%")
-                    val isAction = key in listOf("C", "(", ")")
+                    val isOperator = key in listOf("÷", "×", "-", "+", "%")
+                    val isFunc = key in listOf("x²", "√")
+                    val isBackspace = key == "⌫"
                     val btnBg = when {
-                        key == "=" -> Color(0xFF2E7D32)
                         key == "C" -> Color(0xFFD32F2F)
+                        isBackspace -> Color(0xFFFFEBEE)
                         isOperator -> Color(0xFF1565C0)
-                        isAction -> Color(0xFF7B1FA2)
-                        else -> Color(0xFFECEFF1)
+                        isFunc -> Color(0xFF7B1FA2)
+                        else -> digitBg
                     }
-                    val btnTextColor = if (key in listOf("=", "C") || isOperator || isAction) Color.White else Color(0xFF263238)
+                    val btnTextColor = when {
+                        key == "C" || isOperator || isFunc -> Color.White
+                        isBackspace -> Color(0xFFD32F2F)
+                        else -> digitTextColor
+                    }
 
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -2063,6 +2256,7 @@ private fun SmartMathKeypadHome(
                             .clickable {
                                 when (key) {
                                     "C" -> onClear()
+                                    "⌫" -> onBackspace()
                                     "÷" -> onKeyClick("/")
                                     "×" -> onKeyClick("*")
                                     else -> onKeyClick(key)
@@ -2088,15 +2282,24 @@ private fun SmartMathKeypadHome(
 private fun FullScreenSmartCalculatorDialog(
     mathInput: String,
     evalResult: Double?,
+    memoryValue: Double,
+    historyCount: Int,
     onInputChange: (String) -> Unit,
+    onMemoryAdd: () -> Unit,
+    onMemorySubtract: () -> Unit,
+    onMemoryRecall: () -> Unit,
+    onMemoryClear: () -> Unit,
+    onSaveHistory: () -> Unit,
+    onOpenHistory: () -> Unit,
     onMinimize: () -> Unit
 ) {
+    val memoryStrip = listOf("M+", "M-", "MR", "MC", "(", ")")
     val rows = listOf(
-        listOf("C", "⌫", "(", ")", "÷"),
+        listOf("C", "x²", "√", "÷"),
         listOf("7", "8", "9", "×"),
         listOf("4", "5", "6", "-"),
         listOf("1", "2", "3", "+"),
-        listOf("%", "0", ".", "=")
+        listOf("%", "0", ".", "⌫")
     )
 
     Dialog(
@@ -2113,7 +2316,7 @@ private fun FullScreenSmartCalculatorDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Header
                 Row(
@@ -2121,28 +2324,54 @@ private fun FullScreenSmartCalculatorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🤖 ", fontSize = 20.sp)
-                        Text(
-                            text = "Smart AI Calculator",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0D47A1)
-                        )
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("🤖 ", fontSize = 20.sp)
+                            Text(
+                                text = "Smart AI Calculator",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+                        }
+                        if (memoryValue != 0.0) {
+                            Text(
+                                text = "Memory: ${formatCalcNumber(memoryValue)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF2E7D32)
+                            )
+                        }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFFE3F2FD),
-                        modifier = Modifier.clickable { onMinimize() }
-                    ) {
-                        Text(
-                            text = "✕ Minimize",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1565C0),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFF3E5F5),
+                            modifier = Modifier.clickable { onOpenHistory() }
+                        ) {
+                            Text(
+                                text = "📜 $historyCount",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF7B1FA2),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFE3F2FD),
+                            modifier = Modifier.clickable { onMinimize() }
+                        ) {
+                            Text(
+                                text = "✕ Minimize",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1565C0),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
 
@@ -2156,7 +2385,7 @@ private fun FullScreenSmartCalculatorDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.End
                     ) {
                         Box(
@@ -2175,30 +2404,89 @@ private fun FullScreenSmartCalculatorDialog(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         HorizontalDivider(color = Color(0xFFECEFF1))
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         val isIncomplete = isIncompleteMathExpression(mathInput)
-                        Text(
-                            text = when {
-                                evalResult != null -> "= ${database.formatCurrency(evalResult)}"
-                                isIncomplete -> "..."
-                                mathInput.isNotBlank() -> "Invalid expression"
-                                else -> "= 0"
-                            },
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = when {
-                                evalResult != null -> Color(0xFF2E7D32)
-                                isIncomplete -> Color(0xFF90A4AE)
-                                mathInput.isNotBlank() -> Color(0xFFD32F2F)
-                                else -> Color(0xFF90A4AE)
-                            },
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (evalResult != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFEDE7F6),
+                                    modifier = Modifier.clickable { onSaveHistory() }
+                                ) {
+                                    Text(
+                                        text = "💾 Save",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF6A1B9A),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.width(1.dp))
+                            }
+
+                            Text(
+                                text = when {
+                                    evalResult != null -> "= ${database.formatCurrency(evalResult)}"
+                                    isIncomplete -> "..."
+                                    mathInput.isNotBlank() -> "Invalid expression"
+                                    else -> "= 0"
+                                },
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = when {
+                                    evalResult != null -> Color(0xFF2E7D32)
+                                    isIncomplete -> Color(0xFF90A4AE)
+                                    mathInput.isNotBlank() -> Color(0xFFD32F2F)
+                                    else -> Color(0xFF90A4AE)
+                                },
+                                textAlign = TextAlign.End,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Memory & Parentheses Bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    memoryStrip.forEach { key ->
+                        val isMemoryOp = key.startsWith("M")
+                        val enabled = if (key in listOf("M+", "M-")) evalResult != null else true
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isMemoryOp) Color(0xFFE0F2FE) else Color(0xFFF3E5F5),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clickable(enabled = enabled) {
+                                    when (key) {
+                                        "M+" -> onMemoryAdd()
+                                        "M-" -> onMemorySubtract()
+                                        "MR" -> onMemoryRecall()
+                                        "MC" -> onMemoryClear()
+                                        else -> onInputChange("$mathInput$key")
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = key,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!enabled) Color(0xFF94A3B8) else if (isMemoryOp) Color(0xFF0369A1) else Color(0xFF7B1FA2)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -2217,31 +2505,28 @@ private fun FullScreenSmartCalculatorDialog(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             row.forEach { key ->
-                                val isEquals = key == "="
                                 val isClear = key == "C"
                                 val isBackspace = key == "⌫"
                                 val isOperator = key in listOf("÷", "×", "-", "+", "%")
-                                val isParen = key in listOf("(", ")")
+                                val isFunc = key in listOf("x²", "√")
 
                                 val btnBg = when {
-                                    isEquals -> Color(0xFF2E7D32)
                                     isClear -> Color(0xFFD32F2F)
                                     isBackspace -> Color(0xFFFFEBEE)
                                     isOperator -> Color(0xFFE3F2FD)
-                                    isParen -> Color(0xFFF3E5F5)
+                                    isFunc -> Color(0xFFF3E5F5)
                                     else -> Color.White
                                 }
                                 val btnTextColor = when {
-                                    isEquals || isClear -> Color.White
+                                    isClear -> Color.White
                                     isBackspace -> Color(0xFFD32F2F)
                                     isOperator -> Color(0xFF1565C0)
-                                    isParen -> Color(0xFF7B1FA2)
+                                    isFunc -> Color(0xFF7B1FA2)
                                     else -> Color(0xFF002B49)
                                 }
                                 val fontSize = when {
-                                    isEquals -> 30.sp
-                                    isOperator || isClear || isBackspace -> 24.sp
-                                    isParen -> 22.sp
+                                    isOperator || isClear || isBackspace -> 25.sp
+                                    isFunc -> 22.sp
                                     else -> 26.sp
                                 }
 
@@ -2258,21 +2543,8 @@ private fun FullScreenSmartCalculatorDialog(
                                                 "⌫" -> if (mathInput.isNotEmpty()) onInputChange(mathInput.dropLast(1))
                                                 "÷" -> onInputChange("$mathInput/")
                                                 "×" -> onInputChange("$mathInput*")
-                                                "=" -> {
-                                                    if (evalResult != null) {
-                                                        val formatted = if (evalResult % 1.0 == 0.0 &&
-                                                            evalResult <= Long.MAX_VALUE &&
-                                                            evalResult >= Long.MIN_VALUE
-                                                        ) {
-                                                            evalResult.toLong().toString()
-                                                        } else {
-                                                            String.format(java.util.Locale.US, "%.4f", evalResult)
-                                                                .trimEnd('0')
-                                                                .trimEnd('.')
-                                                        }
-                                                        onInputChange(formatted)
-                                                    }
-                                                }
+                                                "x²" -> onInputChange(applySquareKey(mathInput))
+                                                "√" -> onInputChange(applySqrtKey(mathInput))
                                                 else -> onInputChange("$mathInput$key")
                                             }
                                         }
@@ -2295,10 +2567,182 @@ private fun FullScreenSmartCalculatorDialog(
     }
 }
 
+@Composable
+private fun CalculatorMemoryHistoryDialog(
+    memoryValue: Double,
+    history: List<database.CalculatorMemory>,
+    onRecallMemory: () -> Unit,
+    onClearMemory: () -> Unit,
+    onSelectHistory: (database.CalculatorMemory) -> Unit,
+    onDeleteHistory: (database.CalculatorMemory) -> Unit,
+    onClearHistory: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val timeFormatter = remember { java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                "📜 Calculator Memory (DB)",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = Color(0xFF0D47A1)
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFE8F5E9),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Stored Register (M)", fontSize = 11.sp, color = Color(0xFF2E7D32))
+                            Text(
+                                text = formatCalcNumber(memoryValue),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF1B5E20)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = onRecallMemory) {
+                                Text("Recall", fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(onClick = onClearMemory) {
+                                Text("MC", color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                if (history.isEmpty()) {
+                    Text(
+                        "No saved calculations yet. Tap 💾 on any result to save it to the database.",
+                        fontSize = 13.sp,
+                        color = Color.Gray,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(history, key = { it.id }) { entry ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectHistory(entry) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.expression,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF334155)
+                                        )
+                                        Text(
+                                            text = "= ${database.formatCurrency(entry.result)}",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF2E7D32)
+                                        )
+                                        Text(
+                                            text = timeFormatter.format(java.util.Date(entry.updatedAt)),
+                                            fontSize = 10.sp,
+                                            color = Color.Gray
+                                        )
+                                    }
+                                    IconButton(onClick = { onDeleteHistory(entry) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete entry",
+                                            tint = Color(0xFFD32F2F),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+        dismissButton = {
+            if (history.isNotEmpty()) {
+                TextButton(onClick = onClearHistory) {
+                    Text("Clear All", color = Color(0xFFD32F2F))
+                }
+            }
+        }
+    )
+}
+
+private fun formatCalcNumber(value: Double): String {
+    return if (value % 1.0 == 0.0 && value <= Long.MAX_VALUE && value >= Long.MIN_VALUE) {
+        value.toLong().toString()
+    } else {
+        String.format(java.util.Locale.US, "%.4f", value).trimEnd('0').trimEnd('.')
+    }
+}
+
+private fun appendValueToExpression(expr: String, valueStr: String): String {
+    if (expr.isEmpty()) return valueStr
+    val last = expr.trimEnd().lastOrNull() ?: return valueStr
+    return if (last.isDigit() || last == ')' || last == '²' || last == '.') {
+        "$expr*$valueStr"
+    } else {
+        "$expr$valueStr"
+    }
+}
+
+private fun applySquareKey(expr: String): String {
+    if (expr.isEmpty()) return expr
+    val last = expr.trimEnd().lastOrNull() ?: return expr
+    return if (last.isDigit() || last == ')' || last == '²') {
+        "$expr²"
+    } else {
+        expr
+    }
+}
+
+private fun applySqrtKey(expr: String): String {
+    if (expr.isEmpty()) return "√"
+    val last = expr.trimEnd().lastOrNull() ?: return "√"
+    return if (last.isDigit() || last == ')' || last == '²') {
+        "$expr*√"
+    } else {
+        "${expr}√"
+    }
+}
+
 private fun isIncompleteMathExpression(expr: String): Boolean {
     val trimmed = expr.trimEnd()
     if (trimmed.isEmpty()) return false
-    if (trimmed.last() in listOf('+', '-', '*', '/', '(', '.', '%')) return true
+    if (trimmed.last() in listOf('+', '-', '*', '/', '(', '.', '^', '√')) return true
     return trimmed.count { it == '(' } > trimmed.count { it == ')' }
 }
 

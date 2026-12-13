@@ -632,6 +632,8 @@ fun toggleCheckboxInContent(rawContent: String, lineIndex: Int): String {
     val leadingWhitespace = line.takeWhile { it.isWhitespace() }
     val trimmed = line.trim()
     val updatedTrimmed = when {
+        trimmed.startsWith("☑") -> "☐" + trimmed.drop(1)
+        trimmed.startsWith("☐") -> "☑" + trimmed.drop(1)
         trimmed.startsWith("[x]", ignoreCase = true) -> "[ ]" + trimmed.drop(3)
         trimmed.startsWith("[ ]") -> "[x]" + trimmed.drop(3)
         else -> trimmed
@@ -649,6 +651,11 @@ fun parseFormattedContent(rawContent: String): List<FormattedLine> {
     return lines.mapIndexed { index, line ->
         val trimmed = line.trim()
         when {
+            trimmed.startsWith("☐") || trimmed.startsWith("☑") -> {
+                val isChecked = trimmed.startsWith("☑")
+                val text = trimmed.drop(1).trim()
+                FormattedLine(LineType.CHECKBOX, text, isChecked = isChecked, lineIndex = index)
+            }
             trimmed.startsWith("[ ]") || trimmed.startsWith("[x]", ignoreCase = true) -> {
                 val isChecked = trimmed.startsWith("[x]", ignoreCase = true)
                 val text = trimmed.drop(3).trim()
@@ -939,7 +946,11 @@ fun AddEditNoteDialog(
     val initialDesign = remember(initialNote) { parseNoteDesign(initialNote?.tag ?: "") }
 
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
-    var contentValue by remember { mutableStateOf(TextFieldValue(initialNote?.content ?: "")) }
+    var contentValue by remember {
+        mutableStateOf(
+            TextFieldValue(normalizeCheckboxesForEditor(initialNote?.content ?: ""))
+        )
+    }
     val content = contentValue.text
     var selectedTag by remember { mutableStateOf(initialDesign.cleanTag) }
     var customTag by remember { mutableStateOf("") }
@@ -1023,8 +1034,8 @@ fun AddEditNoteDialog(
                     )
                     FilterChip(
                         selected = false,
-                        onClick = { contentValue = insertFormatPrefix(contentValue, "[ ] ") },
-                        label = { Text("[ ] Checkbox", fontSize = 11.sp) }
+                        onClick = { contentValue = insertFormatPrefix(contentValue, "☐ ") },
+                        label = { Text("☐ Checkbox", fontSize = 11.sp) }
                     )
                 }
 
@@ -1453,6 +1464,21 @@ fun AddEditNoteDialog(
     )
 }
 
+private fun normalizeCheckboxesForEditor(rawContent: String): String {
+    if (rawContent.isEmpty()) return rawContent
+    return rawContent.split("\n").joinToString("\n") { line ->
+        val leading = line.takeWhile { it == ' ' || it == '\t' }
+        val trimmed = line.drop(leading.length)
+        when {
+            trimmed.startsWith("[x] ", ignoreCase = true) || trimmed.equals("[x]", ignoreCase = true) ->
+                leading + "☑" + trimmed.drop(3)
+            trimmed.startsWith("[ ] ") || trimmed == "[ ]" ->
+                leading + "☐" + trimmed.drop(3)
+            else -> line
+        }
+    }
+}
+
 private fun insertFormatPrefix(current: TextFieldValue, prefix: String): TextFieldValue {
     val text = current.text
     val insertion = if (text.isEmpty() || text.endsWith("\n")) prefix else "\n$prefix"
@@ -1484,10 +1510,14 @@ private fun handleNoteContentEnter(oldValue: TextFieldValue, newValue: TextField
     val isEmptyItem: Boolean
 
     when {
+        trimmed.startsWith("☐") || trimmed.startsWith("☑") -> {
+            isEmptyItem = trimmed.drop(1).isBlank()
+            nextPrefix = "$leadingSpaces☐ "
+        }
         trimmed.startsWith("[ ] ") || trimmed.startsWith("[x] ", ignoreCase = true) ||
             trimmed == "[ ]" || trimmed.equals("[x]", ignoreCase = true) -> {
             isEmptyItem = trimmed.drop(3).isBlank()
-            nextPrefix = "$leadingSpaces[ ] "
+            nextPrefix = "$leadingSpaces☐ "
         }
         trimmed.startsWith("▪ ") || trimmed.startsWith("■ ") || trimmed.startsWith("▫ ") -> {
             isEmptyItem = trimmed.drop(1).isBlank()

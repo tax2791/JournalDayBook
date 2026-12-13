@@ -48,7 +48,8 @@ data class MemberReportData(
     val transferIn: Double,
     val expenditure: Double,
     val transferOut: Double,
-    val closingBalance: Double
+    val closingBalance: Double,
+    val transfer: Double = 0.0
 )
 
 fun calculateMemberReport(
@@ -422,12 +423,14 @@ fun TableView(
     val totalOp = remember(reportDataList) { reportDataList.sumOf { it.openingBalance } }
     val totalTrIn = remember(reportDataList) { reportDataList.sumOf { it.transferIn } }
     val totalExp = remember(reportDataList) { reportDataList.sumOf { it.expenditure } }
+    val totalTransfer = remember(reportDataList) { reportDataList.sumOf { it.transfer } }
     val totalTrOut = remember(reportDataList) { reportDataList.sumOf { it.transferOut } }
     val totalCl = remember(reportDataList) { reportDataList.sumOf { it.closingBalance } }
 
     val showOpBal = selectedColumns.contains("Op. Bal")
     val showTrIn = selectedColumns.contains("Tr. In")
     val showExp = selectedColumns.contains("Exp.")
+    val showTransfer = selectedColumns.contains("Transfer")
     val showTrOut = selectedColumns.contains("Tr. Out")
     val showClBal = selectedColumns.contains("Cl. Bal")
 
@@ -435,6 +438,7 @@ fun TableView(
             (if (showOpBal) 1 else 0) +
             (if (showTrIn) 1 else 0) +
             (if (showExp) 1 else 0) +
+            (if (showTransfer) 1 else 0) +
             (if (showTrOut) 1 else 0) +
             (if (showClBal) 1 else 0)
 
@@ -472,6 +476,7 @@ fun TableView(
                     if (showOpBal) ReportTableCell("Op. Bal", colWidth, Color.White, true)
                     if (showTrIn) ReportTableCell("Tr. In", colWidth, Color.White, true)
                     if (showExp) ReportTableCell("Exp.", colWidth, Color.White, true)
+                    if (showTransfer) ReportTableCell("Transfer", colWidth, Color.White, true)
                     if (showTrOut) ReportTableCell("Tr. Out", colWidth, Color.White, true)
                     if (showClBal) ReportTableCell("Cl. Bal", colWidth, Color.White, true)
                 }
@@ -518,6 +523,11 @@ fun TableView(
                         if (showOpBal) ReportTableCell(formatAmt(openingBalance), colWidth)
                         if (showTrIn) ReportTableCell(formatAmt(transferIn), colWidth, textColor = Color(0xFF1565C0))
                         if (showExp) ReportTableCell(formatAmt(expenditure), colWidth, textColor = Color(0xFFC62828))
+                        if (showTransfer) ReportTableCell(
+                            formatAmt(data.transfer),
+                            colWidth,
+                            textColor = if (data.transfer >= 0.0) Color(0xFF1565C0) else Color(0xFFEF6C00)
+                        )
                         if (showTrOut) ReportTableCell(formatAmt(transferOut), colWidth, textColor = Color(0xFFEF6C00))
                         if (showClBal) ReportTableCell(
                             formatAmt(closingBalance),
@@ -563,6 +573,7 @@ fun TableView(
                         if (showOpBal) ReportTableCell(formatAmt(totalOp), colWidth, MaterialTheme.colorScheme.onPrimaryContainer, true, FontWeight.Bold)
                         if (showTrIn) ReportTableCell(formatAmt(totalTrIn), colWidth, Color(0xFF1565C0), true, FontWeight.Bold)
                         if (showExp) ReportTableCell(formatAmt(totalExp), colWidth, Color(0xFFC62828), true, FontWeight.Bold)
+                        if (showTransfer) ReportTableCell(formatAmt(totalTransfer), colWidth, Color(0xFF1565C0), true, FontWeight.Bold)
                         if (showTrOut) ReportTableCell(formatAmt(totalTrOut), colWidth, Color(0xFFEF6C00), true, FontWeight.Bold)
                         if (showClBal) ReportTableCell(
                             formatAmt(totalCl),
@@ -584,7 +595,8 @@ fun VerticalCardView(
     reportDataList: List<MemberReportData>,
     allMeals: List<Meal1>,
     fromDateObj: Date,
-    toDateObj: Date
+    toDateObj: Date,
+    showTransferColumn: Boolean = false
 ) {
     var expandedMemberId by remember { mutableStateOf<Long?>(null) }
 
@@ -700,7 +712,15 @@ fun VerticalCardView(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MetricItem("Transfer Out", formatAmt(transferOut), Color(0xFFEF6C00))
+                        if (showTransferColumn) {
+                            MetricItem(
+                                "Transfer",
+                                formatAmt(data.transfer),
+                                if (data.transfer >= 0.0) Color(0xFF1565C0) else Color(0xFFEF6C00)
+                            )
+                        } else {
+                            MetricItem("Transfer Out", formatAmt(transferOut), Color(0xFFEF6C00))
+                        }
                         MetricItem("Cl. Bal", formatAmt(closingBalance), fontWeight = FontWeight.Bold, textColor = if (closingBalance >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828))
                     }
 

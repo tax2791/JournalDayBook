@@ -103,6 +103,13 @@ class MealActivity : ComponentActivity() {
                         GroupReportScreen(viewModel = mealViewModel)
                     }
 
+                    composable("group_expenses") {
+                        GroupExpenseScreen(
+                            viewModel = mealViewModel,
+                            onNavigateToAddMember = { navController.navigate("member_form") }
+                        )
+                    }
+
                     composable("smart_note") {
                         SmartNoteScreen(viewModel = mealViewModel)
                     }

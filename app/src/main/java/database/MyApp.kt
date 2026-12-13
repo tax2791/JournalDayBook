@@ -43,7 +43,18 @@ class MyApp : Application() {
                 AppDatabase::class.java,
                 "app_database"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_1_3)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_1_3,
+                    MIGRATION_3_4,
+                    MIGRATION_1_4,
+                    MIGRATION_2_4,
+                    MIGRATION_4_5,
+                    MIGRATION_3_5,
+                    MIGRATION_2_5,
+                    MIGRATION_1_5
+                )
                 .fallbackToDestructiveMigrationOnDowngrade(true)
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .build()
