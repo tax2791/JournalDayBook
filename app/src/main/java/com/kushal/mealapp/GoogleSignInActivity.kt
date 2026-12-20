@@ -57,7 +57,10 @@ class GoogleSignInActivity : ComponentActivity() {
             GoogleSignIn.getClient(context, googleSignInOptions)
         }
 
-        fun finishLocalCleanup(onDone: (Boolean, String?) -> Unit) {
+        fun finishLocalCleanup(
+            resultMessage: String?,
+            onDone: (Boolean, String?) -> Unit
+        ) {
             context.getSharedPreferences("meal_prefs", MODE_PRIVATE).edit()
                 .putLong("last_synced_time", 0L)
                 .putLong("last_drive_sync_time", 0L)
@@ -65,7 +68,7 @@ class GoogleSignInActivity : ComponentActivity() {
             googleSignInClient.revokeAccess().addOnCompleteListener {
                 firebaseAuth.signOut()
                 userState = null
-                onDone(true, null)
+                onDone(true, resultMessage)
             }
         }
 
@@ -76,19 +79,26 @@ class GoogleSignInActivity : ComponentActivity() {
             scope.launch {
                 try {
                     val activeAccount = userState ?: GoogleSignIn.getLastSignedInAccount(context)
-                    if (deleteDriveBackup && activeAccount != null) {
-                        DriveBackupManager.deleteDriveBackup(activeAccount, context)
+                    val resultMessage = if (deleteDriveBackup && activeAccount != null) {
+                        val driveDeleted = DriveBackupManager.deleteDriveBackup(activeAccount, context)
+                        if (driveDeleted) {
+                            "Google account & Drive database backup deleted successfully."
+                        } else {
+                            "Google account deleted, but Drive database backup could not be removed."
+                        }
+                    } else {
+                        "Google account deleted. Your Google Drive database backup was kept."
                     }
 
                     val firebaseUser = firebaseAuth.currentUser
                     if (firebaseUser == null) {
-                        finishLocalCleanup(onDone)
+                        finishLocalCleanup(resultMessage, onDone)
                         return@launch
                     }
 
                     firebaseUser.delete().addOnCompleteListener(this@GoogleSignInActivity) { task ->
                         if (task.isSuccessful) {
-                            finishLocalCleanup(onDone)
+                            finishLocalCleanup(resultMessage, onDone)
                         } else if (task.exception is FirebaseAuthRecentLoginRequiredException) {
                             googleSignInClient.silentSignIn().addOnCompleteListener { silentTask ->
                                 val freshIdToken = if (silentTask.isSuccessful) silentTask.result?.idToken else null
@@ -98,7 +108,7 @@ class GoogleSignInActivity : ComponentActivity() {
                                         if (reauthTask.isSuccessful) {
                                             firebaseUser.delete().addOnCompleteListener { retryTask ->
                                                 if (retryTask.isSuccessful) {
-                                                    finishLocalCleanup(onDone)
+                                                    finishLocalCleanup(resultMessage, onDone)
                                                 } else {
                                                     onDone(false, retryTask.exception?.localizedMessage ?: "Failed to delete account")
                                                 }
@@ -118,6 +128,9 @@ class GoogleSignInActivity : ComponentActivity() {
                             onDone(false, task.exception?.localizedMessage ?: "Failed to delete account")
                         }
                     }
+                } catch (e: com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException) {
+                    Log.e("DeleteAccount", "Drive permission required to delete backup", e)
+                    onDone(false, "Please grant Google Drive permission to delete the database backup.")
                 } catch (e: Exception) {
                     Log.e("DeleteAccount", "Error deleting account", e)
                     onDone(false, e.localizedMessage ?: "Failed to delete account")
@@ -192,6 +205,10 @@ class GoogleSignInActivity : ComponentActivity() {
             }
         }
 
+        val openDeleteDialogOnStart = remember {
+            intent.getBooleanExtra("open_delete_dialog", false)
+        }
+
         MaterialTheme {
             Surface {
                 GoogleSignInScreenContent(
@@ -209,7 +226,8 @@ class GoogleSignInActivity : ComponentActivity() {
                     deleteAccount = { deleteDriveBackup, onDone ->
                         executeAccountDeletion(deleteDriveBackup, onDone)
                     },
-                    authLauncher = authLauncher
+                    authLauncher = authLauncher,
+                    openDeleteDialogOnStart = openDeleteDialogOnStart
                 )
             }
         }

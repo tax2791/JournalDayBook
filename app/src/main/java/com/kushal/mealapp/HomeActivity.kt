@@ -153,6 +153,13 @@ class HomeActivity : ComponentActivity() {
     private lateinit var mealViewModel: MealViewModel
     private lateinit var appUpdateManager: AppUpdateManager
     private val isUpdateAvailableState = mutableStateOf(false)
+    private val accessStatusState = mutableStateOf(AppAccessStatus.NOT_STARTED)
+    private val remainingTrialDaysState = mutableIntStateOf(AppAccessManager.TRIAL_DURATION_DAYS)
+
+    private fun refreshAccessState() {
+        accessStatusState.value = AppAccessManager.getAccessStatus(this)
+        remainingTrialDaysState.intValue = AppAccessManager.getRemainingTrialDays(this)
+    }
 
     @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,6 +167,7 @@ class HomeActivity : ComponentActivity() {
 
         appUpdateManager = AppUpdateManagerFactory.create(this)
         checkForUpdate()
+        refreshAccessState()
 
         MobileAds.initialize(this) {
             println("✅ AdMob initialized successfully")
@@ -171,19 +179,43 @@ class HomeActivity : ComponentActivity() {
 
         setContent {
             val isUpdateAvailable by remember { isUpdateAvailableState }
+            val accessStatus by remember { accessStatusState }
+            val remainingTrialDays by remember { remainingTrialDaysState }
 
-            HomeScreen(
-                mealViewModel = mealViewModel,
-                isUpdateAvailable = isUpdateAvailable,
-                onTriggerUpdate = { triggerAppUpdate() },
-                onNavigate = { destination -> navigateTo(destination) },
-                onRequireLogin = { redirectActivity ->
-                    val intent = Intent(this, LoginComposeActivity::class.java)
-                    intent.putExtra("redirectActivity", redirectActivity)
-                    startActivity(intent)
-                    finish()
-                }
-            )
+            if (accessStatus == AppAccessStatus.NOT_STARTED ||
+                accessStatus == AppAccessStatus.TRIAL_EXPIRED
+            ) {
+                AppAccessGateScreen(
+                    isTrialExpired = accessStatus == AppAccessStatus.TRIAL_EXPIRED,
+                    onSignedIn = { refreshAccessState() },
+                    onStartTrial = {
+                        AppAccessManager.startTrialIfNeeded(this)
+                        refreshAccessState()
+                        Toast.makeText(
+                            this,
+                            "30-day free trial started! Sign in anytime for full access.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
+            } else {
+                HomeScreen(
+                    mealViewModel = mealViewModel,
+                    isUpdateAvailable = isUpdateAvailable,
+                    isGoogleSignedIn = accessStatus == AppAccessStatus.SIGNED_IN,
+                    showTrialBanner = accessStatus == AppAccessStatus.TRIAL_ACTIVE,
+                    remainingTrialDays = remainingTrialDays,
+                    onSignInClick = { navigateTo(GoogleSignInActivity::class.java) },
+                    onTriggerUpdate = { triggerAppUpdate() },
+                    onNavigate = { destination -> navigateTo(destination) },
+                    onRequireLogin = { redirectActivity ->
+                        val intent = Intent(this, LoginComposeActivity::class.java)
+                        intent.putExtra("redirectActivity", redirectActivity)
+                        startActivity(intent)
+                        finish()
+                    }
+                )
+            }
         }
     }
 
@@ -235,6 +267,7 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshAccessState()
     }
 
     private fun <T> navigateTo(destination: Class<T>) {
@@ -1098,6 +1131,10 @@ fun OnlineGridCard(
 fun HomeScreen(
     mealViewModel: MealViewModel,
     isUpdateAvailable: Boolean = false,
+    isGoogleSignedIn: Boolean = false,
+    showTrialBanner: Boolean = false,
+    remainingTrialDays: Int = AppAccessManager.TRIAL_DURATION_DAYS,
+    onSignInClick: () -> Unit = {},
     onTriggerUpdate: () -> Unit = {},
     onNavigate: (Class<*>) -> Unit,
     onRequireLogin: (String) -> Unit,
@@ -1192,6 +1229,27 @@ fun HomeScreen(
                 }
 
                 NavigationDrawerItem(
+                    label = { Text("My Account", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+                    icon = {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0xFFE0F2F1), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xFF00796B))
+                        }
+                    },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onNavigate(MyAccountActivity::class.java)
+                    },
+                    colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+
+                NavigationDrawerItem(
                     label = { Text("Backup to Drive", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
                     icon = {
                         Box(
@@ -1211,6 +1269,39 @@ fun HomeScreen(
                     colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
+
+                if (isGoogleSignedIn) {
+                    NavigationDrawerItem(
+                        label = {
+                            Text(
+                                "Delete Google Account",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color(0xFFC62828)
+                            )
+                        },
+                        icon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .background(Color(0xFFFFEBEE), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFD32F2F))
+                            }
+                        },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            val intent = Intent(context, GoogleSignInActivity::class.java).apply {
+                                putExtra("open_delete_dialog", true)
+                            }
+                            context.startActivity(intent)
+                        },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
 
                 NavigationDrawerItem(
                     label = { Text("My Expenses", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
@@ -1432,6 +1523,15 @@ fun HomeScreen(
                 // Flashing Light Blue Update Banner
                 if (isUpdateAvailable) {
                     FlashingUpdateBanner(onUpdateClick = onTriggerUpdate)
+                }
+
+                // 30-Day Trial Countdown Banner (shown when using Home without Google Sign-In)
+                if (showTrialBanner) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TrialStatusBanner(
+                        remainingDays = remainingTrialDays,
+                        onSignInClick = onSignInClick
+                    )
                 }
 
                 // Professional Segmented Control (Mode Switcher)

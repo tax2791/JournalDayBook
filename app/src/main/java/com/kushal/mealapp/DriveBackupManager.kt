@@ -304,6 +304,36 @@ object DriveBackupManager {
         }
     }
 
+    data class DriveBackupInfo(
+        val fileName: String,
+        val sizeBytes: Long,
+        val modifiedTimeMs: Long?
+    )
+
+    /** Fetch metadata of the existing backup in Google Drive appDataFolder (or null if none found). */
+    suspend fun getDriveBackupInfo(
+        account: GoogleSignInAccount,
+        context: Context
+    ): DriveBackupInfo? = withContext(Dispatchers.IO) {
+        try {
+            val driveService = getDriveService(account, context)
+            val result = driveService.files().list()
+                .setSpaces("appDataFolder")
+                .setQ("name='$BACKUP_FILE_NAME'")
+                .setFields("files(id,name,size,modifiedTime)")
+                .execute()
+            val file = result.files.firstOrNull() ?: return@withContext null
+            DriveBackupInfo(
+                fileName = file.name ?: BACKUP_FILE_NAME,
+                sizeBytes = file.getSize() ?: 0L,
+                modifiedTimeMs = file.modifiedTime?.value
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching Drive backup metadata", e)
+            null
+        }
+    }
+
     /** Find existing backup in appDataFolder */
     private fun findExistingBackup(driveService: Drive): String? {
         return try {

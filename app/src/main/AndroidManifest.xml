@@ -89,6 +89,10 @@
             android:exported="false" />
 
         <activity
+            android:name="com.kushal.mealapp.MyAccountActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ChatActivity"
             android:exported="false" />
 

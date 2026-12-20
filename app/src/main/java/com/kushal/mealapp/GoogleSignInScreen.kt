@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -85,7 +86,8 @@ fun GoogleSignInScreenContent(
     signIn: () -> Unit,
     signOut: () -> Unit,
     deleteAccount: ((deleteDriveBackup: Boolean, onDone: (Boolean, String?) -> Unit) -> Unit)? = null,
-    authLauncher: ManagedActivityResultLauncher<Intent, ActivityResult>? = null
+    authLauncher: ManagedActivityResultLauncher<Intent, ActivityResult>? = null,
+    openDeleteDialogOnStart: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -97,8 +99,14 @@ fun GoogleSignInScreenContent(
     var isImportingLocal by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var isDeletingAccount by remember { mutableStateOf(false) }
-    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember(openDeleteDialogOnStart) {
+        mutableStateOf(
+            openDeleteDialogOnStart &&
+                (account != null || GoogleSignIn.getLastSignedInAccount(context) != null || FirebaseAuth.getInstance().currentUser != null)
+        )
+    }
     var deleteDriveBackupChecked by remember { mutableStateOf(true) }
+    var flashMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) } // Pair(isError, message)
     var autoSyncEnabled by remember { mutableStateOf(DriveBackupManager.isAutoSyncEnabled(context)) }
     var isProUser by remember { mutableStateOf(DriveBackupManager.isProUser(context)) }
     var expenseMonthsCount by remember { mutableStateOf(0) }
@@ -172,6 +180,45 @@ fun GoogleSignInScreenContent(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
+            flashMessage?.let { (isError, message) ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth(0.95f)
+                        .padding(bottom = 14.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isError) Color(0xFFFFEBEE) else Color(0xFFE8F5E9)
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isError) Color(0xFFEF5350) else Color(0xFF66BB6A)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (isError) "⚠️ $message" else "✅ $message",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isError) Color(0xFFC62828) else Color(0xFF2E7D32),
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { flashMessage = null }) {
+                            Text(
+                                "OK",
+                                fontWeight = FontWeight.Bold,
+                                color = if (isError) Color(0xFFC62828) else Color(0xFF2E7D32)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Header Card
             Card(
                 modifier = Modifier
@@ -437,11 +484,14 @@ fun GoogleSignInScreenContent(
                             }
                         }
 
-                        // --- Delete Account ---
+                        // --- Delete Account & Google Drive Backup ---
                         if (deleteAccount != null) {
-                            TextButton(
+                            OutlinedButton(
                                 onClick = { showDeleteAccountDialog = true },
-                                enabled = !isDeletingAccount && !isBackingUp && !restoring
+                                enabled = !isDeletingAccount && !isBackingUp && !restoring,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFFD32F2F)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD32F2F))
                             ) {
                                 if (isDeletingAccount) {
                                     CircularProgressIndicator(
@@ -450,7 +500,7 @@ fun GoogleSignInScreenContent(
                                         color = Color(0xFFD32F2F)
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Deleting Account...", color = Color(0xFFD32F2F))
+                                    Text("Deleting Account & Backup...", color = Color(0xFFD32F2F))
                                 } else {
                                     Icon(
                                         Icons.Default.DeleteForever,
@@ -459,7 +509,7 @@ fun GoogleSignInScreenContent(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        "Delete Account",
+                                        "Delete Account & Drive Backup",
                                         color = Color(0xFFD32F2F),
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -595,6 +645,17 @@ fun GoogleSignInScreenContent(
     }
 
     if (showDeleteAccountDialog && deleteAccount != null) {
+        val flashTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "deleteFlash")
+        val flashColor by flashTransition.animateColor(
+            initialValue = Color(0xFFFFEBEE),
+            targetValue = Color(0xFFFFCDD2),
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(650),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+            ),
+            label = "deleteFlashColor"
+        )
+
         AlertDialog(
             onDismissRequest = { if (!isDeletingAccount) showDeleteAccountDialog = false },
             title = {
@@ -606,8 +667,26 @@ fun GoogleSignInScreenContent(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = flashColor),
+                        border = BorderStroke(1.dp, Color(0xFFD32F2F))
+                    ) {
+                        Text(
+                            text = if (deleteDriveBackupChecked) {
+                                "⚠️ WARNING: Your Google sign-in account AND your Google Drive database backup will be permanently deleted!"
+                            } else {
+                                "⚠️ WARNING: Your Google sign-in account will be permanently deleted. Your Google Drive database backup will be kept."
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFB71C1C),
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                     Text(
-                        "This permanently deletes your Firebase sign-in account and revokes Google access for this app. Your local device records will not be deleted.",
+                        "This permanently deletes your Firebase sign-in account and revokes Google access for this app. Tip: export an offline .db backup first if needed.",
                         fontSize = 13.sp
                     )
                     Row(
@@ -621,7 +700,11 @@ fun GoogleSignInScreenContent(
                             onCheckedChange = { deleteDriveBackupChecked = it }
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Also delete Google Drive backup", fontSize = 13.sp)
+                        Text(
+                            "Also delete Google Drive database backup",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             },
@@ -630,18 +713,30 @@ fun GoogleSignInScreenContent(
                     onClick = {
                         showDeleteAccountDialog = false
                         isDeletingAccount = true
-                        deleteAccount(deleteDriveBackupChecked) { success, errorMsg ->
+                        deleteAccount(deleteDriveBackupChecked) { success, msg ->
                             isDeletingAccount = false
                             if (success) {
-                                Toast.makeText(context, "Account deleted successfully", Toast.LENGTH_LONG).show()
+                                val text = msg ?: if (deleteDriveBackupChecked) {
+                                    "Google account & Drive database backup deleted successfully."
+                                } else {
+                                    "Google account deleted. Drive database backup was kept."
+                                }
+                                flashMessage = false to text
+                                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
                             } else {
-                                Toast.makeText(context, errorMsg ?: "Failed to delete account", Toast.LENGTH_LONG).show()
+                                val err = msg ?: "Failed to delete account"
+                                flashMessage = true to err
+                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
                 ) {
-                    Text("Delete Permanently", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (deleteDriveBackupChecked) "Delete Account & Backup" else "Delete Account",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
