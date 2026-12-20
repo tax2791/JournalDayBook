@@ -2773,6 +2773,87 @@ data class BrickCalculationResult(
     val totalBricksNeeded: Int
 )
 
+data class TileCostResult(
+    val priceMode: String, // "per_tile" or "per_packet"
+    val unitPrice: Double,
+    val tilesPerPacket: Int,
+    val totalPacketsNeeded: Int,
+    val totalCost: Double,
+    val costWithoutWastage: Double,
+    val pricePerSingleTile: Double
+)
+
+data class BrickCostResult(
+    val unitPrice: Double,
+    val lotSize: Int,
+    val pricePerBrick: Double,
+    val totalCostExact: Double,
+    val totalLotsNeeded: Double,
+    val fullLotsNeeded: Int,
+    val totalCostFullLots: Double
+)
+
+fun computeTileCost(
+    totalTilesNeeded: Int,
+    tilesWithoutWastage: Int,
+    priceMode: String,
+    unitPriceStr: String,
+    tilesPerPacketStr: String
+): TileCostResult? {
+    val unitPrice = unitPriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val packetSize = (tilesPerPacketStr.toIntOrNull() ?: 1).coerceAtLeast(1)
+
+    val totalPacketsNeeded = kotlin.math.ceil(totalTilesNeeded.toDouble() / packetSize).toInt()
+    val basePacketsNeeded = kotlin.math.ceil(tilesWithoutWastage.toDouble() / packetSize).toInt()
+
+    val (totalCost, costWithoutWastage, pricePerSingleTile) = if (priceMode == "per_packet") {
+        val total = totalPacketsNeeded * unitPrice
+        val base = basePacketsNeeded * unitPrice
+        val perTile = unitPrice / packetSize
+        Triple(total, base, perTile)
+    } else {
+        val total = totalTilesNeeded * unitPrice
+        val base = tilesWithoutWastage * unitPrice
+        val perTile = unitPrice
+        Triple(total, base, perTile)
+    }
+
+    return TileCostResult(
+        priceMode = priceMode,
+        unitPrice = unitPrice,
+        tilesPerPacket = packetSize,
+        totalPacketsNeeded = totalPacketsNeeded,
+        totalCost = totalCost,
+        costWithoutWastage = costWithoutWastage,
+        pricePerSingleTile = pricePerSingleTile
+    )
+}
+
+fun computeBrickCost(
+    totalBricksNeeded: Int,
+    unitPriceStr: String,
+    lotSizeStr: String
+): BrickCostResult? {
+    val unitPrice = unitPriceStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val lotSize = (lotSizeStr.toIntOrNull() ?: 1).coerceAtLeast(1)
+
+    val pricePerBrick = unitPrice / lotSize
+    val totalCostExact = totalBricksNeeded * pricePerBrick
+    val totalLotsNeeded = totalBricksNeeded.toDouble() / lotSize
+    val fullLotsNeeded = kotlin.math.ceil(totalLotsNeeded).toInt()
+    val totalCostFullLots = fullLotsNeeded * unitPrice
+
+    return BrickCostResult(
+        unitPrice = unitPrice,
+        lotSize = lotSize,
+        pricePerBrick = pricePerBrick,
+        totalCostExact = totalCostExact,
+        totalLotsNeeded = totalLotsNeeded,
+        fullLotsNeeded = fullLotsNeeded,
+        totalCostFullLots = totalCostFullLots
+    )
+}
+
 fun computeConstructionAreaVolume(
     lengthStr: String,
     lengthUnit: String,
@@ -3039,6 +3120,9 @@ fun ConstructionCalculatorContent() {
     var tileWidth by remember { mutableStateOf("2") }
     var tileWidthUnit by remember { mutableStateOf("ft") }
     var tileWastage by remember { mutableStateOf("0") }
+    var tilePriceMode by remember { mutableStateOf("per_packet") } // "per_tile" or "per_packet"
+    var tilePrice by remember { mutableStateOf("") }
+    var tilesPerPacket by remember { mutableStateOf("4") }
 
     // Bricks state
     var brickWallLength by remember { mutableStateOf("10") }
@@ -3054,6 +3138,8 @@ fun ConstructionCalculatorContent() {
     var brickHgt by remember { mutableStateOf("3") }
     var brickMortarMm by remember { mutableStateOf("10") }
     var brickWastage by remember { mutableStateOf("5") }
+    var brickPrice by remember { mutableStateOf("") }
+    var brickLotSize by remember { mutableStateOf("1000") }
 
     Column(
         modifier = Modifier
@@ -3385,6 +3471,94 @@ fun ConstructionCalculatorContent() {
                     }
                 }
 
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 4.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "3. Tile Price & Packet Estimate (Optional)",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ConstructionModeChip(
+                                label = "Price per Packet / Box",
+                                selected = tilePriceMode == "per_packet",
+                                modifier = Modifier.weight(1f)
+                            ) { tilePriceMode = "per_packet" }
+                            ConstructionModeChip(
+                                label = "Price per Single Tile",
+                                selected = tilePriceMode == "per_tile",
+                                modifier = Modifier.weight(1f)
+                            ) { tilePriceMode = "per_tile" }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = tilePrice,
+                                onValueChange = { input ->
+                                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                                        tilePrice = input
+                                    }
+                                },
+                                label = {
+                                    Text(if (tilePriceMode == "per_packet") "Packet Price (₹)" else "Single Tile Price (₹)")
+                                },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            OutlinedTextField(
+                                value = tilesPerPacket,
+                                onValueChange = { input ->
+                                    if (input.isEmpty() || input.matches(Regex("^\\d*$"))) {
+                                        tilesPerPacket = input
+                                    }
+                                },
+                                label = { Text("Tiles / Packet") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Packet Size: ",
+                                style = MaterialTheme.typography.caption,
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                            listOf("4", "6", "8", "10", "12").forEach { pkt ->
+                                QuickPresetChip(
+                                    label = "$pkt / pkt",
+                                    selected = tilesPerPacket == pkt
+                                ) { tilesPerPacket = pkt }
+                            }
+                        }
+                    }
+                }
+
                 val tileResult = computeTileRequirement(
                     surfaceByArea = tileSurfaceByArea,
                     surfaceLengthStr = tileSurfLength,
@@ -3403,6 +3577,14 @@ fun ConstructionCalculatorContent() {
                     wastagePercentStr = tileWastage
                 )
                 if (tileResult != null) {
+                    val tileCostResult = computeTileCost(
+                        totalTilesNeeded = tileResult.totalTilesNeeded,
+                        tilesWithoutWastage = tileResult.tilesWithoutWastage,
+                        priceMode = tilePriceMode,
+                        unitPriceStr = tilePrice,
+                        tilesPerPacketStr = tilesPerPacket
+                    )
+
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
@@ -3440,6 +3622,37 @@ fun ConstructionCalculatorContent() {
                             MetricRow("Base Tiles (0% wastage)", "${tileResult.tilesWithoutWastage} pcs")
                             MetricRow("Extra for Wastage", "+${tileResult.wastageTiles} pcs")
                             MetricRow("Exact Calculation", formatMeasure(tileResult.exactTiles, 2))
+
+                            if (tileCostResult != null) {
+                                Divider(
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                                Text(
+                                    "ESTIMATED TILE COST",
+                                    style = MaterialTheme.typography.caption,
+                                    color = Color(0xFFBBDEFB),
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "₹${formatMeasure(tileCostResult.totalCost, 2)}",
+                                    style = MaterialTheme.typography.h4,
+                                    color = Color(0xFFFFD54F),
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                MetricRow(
+                                    "Packets / Boxes Needed",
+                                    "${tileCostResult.totalPacketsNeeded} pkts (${tileCostResult.tilesPerPacket} tiles/pkt)"
+                                )
+                                MetricRow(
+                                    "Effective Price / Tile",
+                                    "₹${formatMeasure(tileCostResult.pricePerSingleTile, 2)}"
+                                )
+                                MetricRow(
+                                    "Cost without Wastage",
+                                    "₹${formatMeasure(tileCostResult.costWithoutWastage, 2)}"
+                                )
+                            }
                         }
                     }
                 }
@@ -3611,6 +3824,82 @@ fun ConstructionCalculatorContent() {
                     }
                 }
 
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 4.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "3. Brick Price & Lot Size Cost (Optional)",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0D47A1)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = brickPrice,
+                                onValueChange = { input ->
+                                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                                        brickPrice = input
+                                    }
+                                },
+                                label = { Text("Price per Lot / Unit (₹)") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            OutlinedTextField(
+                                value = brickLotSize,
+                                onValueChange = { input ->
+                                    if (input.isEmpty() || input.matches(Regex("^\\d*$"))) {
+                                        brickLotSize = input
+                                    }
+                                },
+                                label = { Text("Lot Size (Bricks)") },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Lot Size Presets: ",
+                                style = MaterialTheme.typography.caption,
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                            listOf(
+                                "1" to "Per Brick",
+                                "1000" to "1,000",
+                                "1500" to "1,500",
+                                "15000" to "15,000"
+                            ).forEach { (size, label) ->
+                                QuickPresetChip(
+                                    label = label,
+                                    selected = brickLotSize == size
+                                ) { brickLotSize = size }
+                            }
+                        }
+                    }
+                }
+
                 val brickResult = computeBrickRequirement(
                     wallLengthStr = brickWallLength,
                     wallLengthUnit = brickWallLengthUnit,
@@ -3628,6 +3917,12 @@ fun ConstructionCalculatorContent() {
                 if (brickResult != null) {
                     val wallCuFt = constructionCuMetersToVolume(brickResult.wallVolumeCuM, "cu ft")
                     val wallSqFt = constructionSqMetersToArea(brickResult.wallAreaSqM, "sq ft")
+                    val brickCostResult = computeBrickCost(
+                        totalBricksNeeded = brickResult.totalBricksNeeded,
+                        unitPriceStr = brickPrice,
+                        lotSizeStr = brickLotSize
+                    )
+
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
@@ -3659,6 +3954,39 @@ fun ConstructionCalculatorContent() {
                             MetricRow("Base Bricks (0% wastage)", "${brickResult.bricksWithoutWastage} pcs")
                             MetricRow("Extra for Wastage", "+${brickResult.wastageBricks} pcs")
                             MetricRow("Exact Calculation", formatMeasure(brickResult.exactBricks, 1))
+
+                            if (brickCostResult != null) {
+                                Divider(
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                                Text(
+                                    "ESTIMATED BRICK COST",
+                                    style = MaterialTheme.typography.caption,
+                                    color = Color(0xFFBBDEFB),
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "₹${formatMeasure(brickCostResult.totalCostExact, 2)}",
+                                    style = MaterialTheme.typography.h4,
+                                    color = Color(0xFFFFD54F),
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                MetricRow(
+                                    "Price per Brick",
+                                    "₹${formatMeasure(brickCostResult.pricePerBrick, 2)}"
+                                )
+                                MetricRow(
+                                    "Lots Needed",
+                                    "${formatMeasure(brickCostResult.totalLotsNeeded, 2)} lots (${brickCostResult.fullLotsNeeded} full lots of ${brickCostResult.lotSize})"
+                                )
+                                if (brickCostResult.lotSize > 1) {
+                                    MetricRow(
+                                        "Full Lots Total Cost",
+                                        "₹${formatMeasure(brickCostResult.totalCostFullLots, 2)} (${brickCostResult.fullLotsNeeded} × ₹${formatMeasure(brickCostResult.unitPrice)})"
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -89,4 +89,54 @@ class ExampleUnitTest {
         )!!
         assertEquals(1067, bricks.totalBricksNeeded)
     }
+
+    @Test
+    fun constructionCalculator_tilesAndBricksCost() {
+        // Tile Cost Test: 100 tiles needed
+        // Packet of 4 tiles at 200 per packet -> 25 packets -> 5000 total cost
+        val packetTileCost = computeTileCost(
+            totalTilesNeeded = 100,
+            tilesWithoutWastage = 100,
+            priceMode = "per_packet",
+            unitPriceStr = "200",
+            tilesPerPacketStr = "4"
+        )!!
+        assertEquals(25, packetTileCost.totalPacketsNeeded)
+        assertEquals(5000.0, packetTileCost.totalCost, 1e-6)
+        assertEquals(50.0, packetTileCost.pricePerSingleTile, 1e-6)
+
+        // Single Tile price: 100 tiles at 50 per tile -> 5000 total cost
+        val singleTileCost = computeTileCost(
+            totalTilesNeeded = 100,
+            tilesWithoutWastage = 100,
+            priceMode = "per_tile",
+            unitPriceStr = "50",
+            tilesPerPacketStr = "4"
+        )!!
+        assertEquals(25, singleTileCost.totalPacketsNeeded)
+        assertEquals(5000.0, singleTileCost.totalCost, 1e-6)
+
+        // Brick Cost Test: 15000 bricks lot size at 90,000 per lot (6 per brick)
+        // 3000 bricks needed -> 0.2 lots -> exact cost = 18000.0, full lot cost = 90000.0
+        val lotBrickCost = computeBrickCost(
+            totalBricksNeeded = 3000,
+            unitPriceStr = "90000",
+            lotSizeStr = "15000"
+        )!!
+        assertEquals(6.0, lotBrickCost.pricePerBrick, 1e-6)
+        assertEquals(18000.0, lotBrickCost.totalCostExact, 1e-6)
+        assertEquals(0.2, lotBrickCost.totalLotsNeeded, 1e-6)
+        assertEquals(1, lotBrickCost.fullLotsNeeded)
+        assertEquals(90000.0, lotBrickCost.totalCostFullLots, 1e-6)
+
+        // Brick Cost Test: 1500 bricks lot size at 9,000 per lot (6 per brick)
+        // 3000 bricks needed -> 2 lots -> 18000.0
+        val lot1500Cost = computeBrickCost(
+            totalBricksNeeded = 3000,
+            unitPriceStr = "9000",
+            lotSizeStr = "1500"
+        )!!
+        assertEquals(2.0, lot1500Cost.totalLotsNeeded, 1e-6)
+        assertEquals(18000.0, lot1500Cost.totalCostExact, 1e-6)
+    }
 }
