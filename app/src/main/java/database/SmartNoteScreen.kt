@@ -207,6 +207,8 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                 .padding(innerPadding)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
+            ActiveNoteAlarmBanner()
+
             // --- Search Bar ---
             OutlinedTextField(
                 value = searchQuery,

@@ -1525,6 +1525,9 @@ fun HomeScreen(
                     .padding(padding)
                     .padding(horizontal = 14.dp)
             ) {
+                // Active Smart Note Alarm Stop Banner
+                database.ActiveNoteAlarmBanner()
+
                 // Flashing Light Blue Update Banner
                 if (isUpdateAvailable) {
                     FlashingUpdateBanner(onUpdateClick = onTriggerUpdate)
