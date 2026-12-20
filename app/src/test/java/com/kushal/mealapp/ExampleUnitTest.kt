@@ -139,4 +139,36 @@ class ExampleUnitTest {
         assertEquals(2.0, lot1500Cost.totalLotsNeeded, 1e-6)
         assertEquals(18000.0, lot1500Cost.totalCostExact, 1e-6)
     }
+
+    @Test
+    fun constructionCalculator_brickFlooring() {
+        // 10 ft x 10 ft floor = 100 sq ft = 14400 sq in
+        // Flat laying: 9 in x 4.5 in brick face = 40.5 sq in
+        // 14400 / 40.5 = 355.555 -> ceil = 356 bricks
+        val flatFloor = computeBrickFloorRequirement(
+            floorByArea = false,
+            floorLengthStr = "10", floorLengthUnit = "ft",
+            floorWidthStr = "10", floorWidthUnit = "ft",
+            floorAreaStr = "", floorAreaUnit = "sq ft",
+            brickLengthStr = "9", brickWidthStr = "4.5", brickHeightStr = "3", brickUnit = "in",
+            layingStyle = "flat",
+            jointThicknessMmStr = "0",
+            wastagePercentStr = "0"
+        )!!
+        assertEquals(356, flatFloor.totalBricksNeeded)
+
+        // Edge laying: 9 in x 3 in brick face = 27 sq in
+        // 14400 / 27 = 533.333 -> ceil = 534 bricks
+        val edgeFloor = computeBrickFloorRequirement(
+            floorByArea = false,
+            floorLengthStr = "10", floorLengthUnit = "ft",
+            floorWidthStr = "10", floorWidthUnit = "ft",
+            floorAreaStr = "", floorAreaUnit = "sq ft",
+            brickLengthStr = "9", brickWidthStr = "4.5", brickHeightStr = "3", brickUnit = "in",
+            layingStyle = "edge",
+            jointThicknessMmStr = "0",
+            wastagePercentStr = "0"
+        )!!
+        assertEquals(534, edgeFloor.totalBricksNeeded)
+    }
 }

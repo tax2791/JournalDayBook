@@ -2773,6 +2773,15 @@ data class BrickCalculationResult(
     val totalBricksNeeded: Int
 )
 
+data class BrickFloorCalculationResult(
+    val floorAreaSqM: Double,
+    val singleBrickFaceAreaSqM: Double,
+    val exactBricks: Double,
+    val bricksWithoutWastage: Int,
+    val wastageBricks: Int,
+    val totalBricksNeeded: Int
+)
+
 data class TileCostResult(
     val priceMode: String, // "per_tile" or "per_packet"
     val unitPrice: Double,
@@ -2971,6 +2980,63 @@ fun computeBrickRequirement(
     )
 }
 
+fun computeBrickFloorRequirement(
+    floorByArea: Boolean,
+    floorLengthStr: String,
+    floorLengthUnit: String,
+    floorWidthStr: String,
+    floorWidthUnit: String,
+    floorAreaStr: String,
+    floorAreaUnit: String,
+    brickLengthStr: String,
+    brickWidthStr: String,
+    brickHeightStr: String,
+    brickUnit: String,
+    layingStyle: String,
+    jointThicknessMmStr: String,
+    wastagePercentStr: String
+): BrickFloorCalculationResult? {
+    val floorSqM = if (floorByArea) {
+        val area = floorAreaStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        constructionAreaToSqMeters(area, floorAreaUnit)
+    } else {
+        val l = floorLengthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        val w = floorWidthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+        constructionLengthToMeters(l, floorLengthUnit) * constructionLengthToMeters(w, floorWidthUnit)
+    }
+
+    val bL = brickLengthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val bW = brickWidthStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+    val bH = brickHeightStr.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+
+    val jointM = ((jointThicknessMmStr.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)) * 0.001
+
+    val effL = constructionLengthToMeters(bL, brickUnit) + jointM
+    val effCross = if (layingStyle == "edge") {
+        constructionLengthToMeters(bH, brickUnit) + jointM
+    } else {
+        constructionLengthToMeters(bW, brickUnit) + jointM
+    }
+
+    val singleBrickAreaSqM = effL * effCross
+    if (singleBrickAreaSqM <= 0.0) return null
+
+    val wastagePct = (wastagePercentStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0)
+    val baseExact = floorSqM / singleBrickAreaSqM
+    val exactWithWastage = baseExact * (1.0 + wastagePct / 100.0)
+    val baseCeil = kotlin.math.ceil(baseExact - 1e-9).toInt().coerceAtLeast(1)
+    val totalCeil = kotlin.math.ceil(exactWithWastage - 1e-9).toInt().coerceAtLeast(baseCeil)
+
+    return BrickFloorCalculationResult(
+        floorAreaSqM = floorSqM,
+        singleBrickFaceAreaSqM = singleBrickAreaSqM,
+        exactBricks = exactWithWastage,
+        bricksWithoutWastage = baseCeil,
+        wastageBricks = (totalCeil - baseCeil).coerceAtLeast(0),
+        totalBricksNeeded = totalCeil
+    )
+}
+
 private fun formatMeasure(value: Double, decimals: Int = 2): String =
     String.format(java.util.Locale.US, "%.${decimals}f", value)
 
@@ -3125,12 +3191,23 @@ fun ConstructionCalculatorContent() {
     var tilesPerPacket by remember { mutableStateOf("4") }
 
     // Bricks state
+    var brickAppMode by remember { mutableStateOf("wall") } // "wall" or "floor"
     var brickWallLength by remember { mutableStateOf("10") }
     var brickWallLengthUnit by remember { mutableStateOf("ft") }
     var brickWallHeight by remember { mutableStateOf("10") }
     var brickWallHeightUnit by remember { mutableStateOf("ft") }
     var brickWallThickness by remember { mutableStateOf("9") }
     var brickWallThicknessUnit by remember { mutableStateOf("in") }
+
+    var brickFloorByArea by remember { mutableStateOf(false) }
+    var brickFloorLen by remember { mutableStateOf("10") }
+    var brickFloorLenUnit by remember { mutableStateOf("ft") }
+    var brickFloorWid by remember { mutableStateOf("10") }
+    var brickFloorWidUnit by remember { mutableStateOf("ft") }
+    var brickFloorArea by remember { mutableStateOf("100") }
+    var brickFloorAreaUnit by remember { mutableStateOf("sq ft") }
+    var brickLayingStyle by remember { mutableStateOf("flat") } // "flat" or "edge"
+    var brickFloorJointMm by remember { mutableStateOf("5") }
 
     var brickSizeUnit by remember { mutableStateOf("in") }
     var brickLen by remember { mutableStateOf("9") }
@@ -3659,332 +3736,722 @@ fun ConstructionCalculatorContent() {
             }
 
             else -> {
-                // BRICKS CALCULATOR
-                Card(
+                // BRICKS CALCULATOR (WALL OR FLOOR)
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = 4.dp
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            "1. Wall Dimensions",
-                            style = MaterialTheme.typography.subtitle1,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0D47A1)
-                        )
-                        DimensionUnitField(
-                            label = "Wall Length",
-                            value = brickWallLength,
-                            onValueChange = { brickWallLength = it },
-                            unit = brickWallLengthUnit,
-                            units = CONSTRUCTION_LENGTH_UNITS,
-                            onUnitChange = { brickWallLengthUnit = it }
-                        )
-                        DimensionUnitField(
-                            label = "Wall Height",
-                            value = brickWallHeight,
-                            onValueChange = { brickWallHeight = it },
-                            unit = brickWallHeightUnit,
-                            units = CONSTRUCTION_LENGTH_UNITS,
-                            onUnitChange = { brickWallHeightUnit = it }
-                        )
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                            listOf(
-                                "4.5" to "in",
-                                "9" to "in",
-                                "10" to "cm",
-                                "20" to "cm"
-                            ).forEach { (t, u) ->
-                                QuickPresetChip(
-                                    label = "$t $u wall",
-                                    selected = brickWallThickness == t && brickWallThicknessUnit == u
-                                ) {
-                                    brickWallThickness = t
-                                    brickWallThicknessUnit = u
-                                }
-                            }
-                        }
-                        DimensionUnitField(
-                            label = "Wall Thickness",
-                            value = brickWallThickness,
-                            onValueChange = { brickWallThickness = it },
-                            unit = brickWallThicknessUnit,
-                            units = CONSTRUCTION_LENGTH_UNITS,
-                            onUnitChange = { brickWallThicknessUnit = it }
-                        )
-                    }
+                    ConstructionModeChip(
+                        label = "🧱 Wall Construction",
+                        selected = brickAppMode == "wall",
+                        modifier = Modifier.weight(1f)
+                    ) { brickAppMode = "wall" }
+                    ConstructionModeChip(
+                        label = "🟫 Brick Flooring / Soling",
+                        selected = brickAppMode == "floor",
+                        modifier = Modifier.weight(1f)
+                    ) { brickAppMode = "floor" }
                 }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = 4.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                if (brickAppMode == "wall") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 4.dp
                     ) {
-                        Text(
-                            "2. Brick Size, Mortar & Wastage",
-                            style = MaterialTheme.typography.subtitle1,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0D47A1)
-                        )
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                            QuickPresetChip(
-                                label = "9×4.5×3 in",
-                                selected = brickLen == "9" && brickWid == "4.5" && brickHgt == "3" && brickSizeUnit == "in"
-                            ) {
-                                brickLen = "9"; brickWid = "4.5"; brickHgt = "3"; brickSizeUnit = "in"
-                            }
-                            QuickPresetChip(
-                                label = "19×9×9 cm",
-                                selected = brickLen == "19" && brickWid == "9" && brickHgt == "9" && brickSizeUnit == "cm"
-                            ) {
-                                brickLen = "19"; brickWid = "9"; brickHgt = "9"; brickSizeUnit = "cm"
-                            }
-                            QuickPresetChip(
-                                label = "40×20×20 cm Block",
-                                selected = brickLen == "40" && brickWid == "20" && brickHgt == "20" && brickSizeUnit == "cm"
-                            ) {
-                                brickLen = "40"; brickWid = "20"; brickHgt = "20"; brickSizeUnit = "cm"
-                            }
-                        }
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                            CONSTRUCTION_LENGTH_UNITS.forEach { u ->
-                                QuickPresetChip(
-                                    label = "Unit: $u",
-                                    selected = brickSizeUnit == u
-                                ) { brickSizeUnit = u }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = brickLen,
-                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickLen = it },
-                                label = { Text("L ($brickSizeUnit)") },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = brickWid,
-                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWid = it },
-                                label = { Text("W ($brickSizeUnit)") },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = brickHgt,
-                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickHgt = it },
-                                label = { Text("H ($brickSizeUnit)") },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = brickMortarMm,
-                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickMortarMm = it },
-                                label = { Text("Mortar (mm)") },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = brickWastage,
-                                onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWastage = it },
-                                label = { Text("Wastage %") },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = 4.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            "3. Brick Price & Lot Size Cost (Optional)",
-                            style = MaterialTheme.typography.subtitle1,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0D47A1)
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = brickPrice,
-                                onValueChange = { input ->
-                                    if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
-                                        brickPrice = input
-                                    }
-                                },
-                                label = { Text("Price per Lot / Unit (₹)") },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            OutlinedTextField(
-                                value = brickLotSize,
-                                onValueChange = { input ->
-                                    if (input.isEmpty() || input.matches(Regex("^\\d*$"))) {
-                                        brickLotSize = input
-                                    }
-                                },
-                                label = { Text("Lot Size (Bricks)") },
-                                singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                "Lot Size Presets: ",
-                                style = MaterialTheme.typography.caption,
-                                color = Color(0xFF64748B),
-                                modifier = Modifier.padding(end = 4.dp)
+                                "1. Wall Dimensions",
+                                style = MaterialTheme.typography.subtitle1,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
                             )
-                            listOf(
-                                "1" to "Per Brick",
-                                "1000" to "1,000",
-                                "1500" to "1,500",
-                                "15000" to "15,000"
-                            ).forEach { (size, label) ->
-                                QuickPresetChip(
-                                    label = label,
-                                    selected = brickLotSize == size
-                                ) { brickLotSize = size }
+                            DimensionUnitField(
+                                label = "Wall Length",
+                                value = brickWallLength,
+                                onValueChange = { brickWallLength = it },
+                                unit = brickWallLengthUnit,
+                                units = CONSTRUCTION_LENGTH_UNITS,
+                                onUnitChange = { brickWallLengthUnit = it }
+                            )
+                            DimensionUnitField(
+                                label = "Wall Height",
+                                value = brickWallHeight,
+                                onValueChange = { brickWallHeight = it },
+                                unit = brickWallHeightUnit,
+                                units = CONSTRUCTION_LENGTH_UNITS,
+                                onUnitChange = { brickWallHeightUnit = it }
+                            )
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                listOf(
+                                    "4.5" to "in",
+                                    "9" to "in",
+                                    "10" to "cm",
+                                    "20" to "cm"
+                                ).forEach { (t, u) ->
+                                    QuickPresetChip(
+                                        label = "$t $u wall",
+                                        selected = brickWallThickness == t && brickWallThicknessUnit == u
+                                    ) {
+                                        brickWallThickness = t
+                                        brickWallThicknessUnit = u
+                                    }
+                                }
                             }
+                            DimensionUnitField(
+                                label = "Wall Thickness",
+                                value = brickWallThickness,
+                                onValueChange = { brickWallThickness = it },
+                                unit = brickWallThicknessUnit,
+                                units = CONSTRUCTION_LENGTH_UNITS,
+                                onUnitChange = { brickWallThicknessUnit = it }
+                            )
                         }
                     }
-                }
-
-                val brickResult = computeBrickRequirement(
-                    wallLengthStr = brickWallLength,
-                    wallLengthUnit = brickWallLengthUnit,
-                    wallHeightStr = brickWallHeight,
-                    wallHeightUnit = brickWallHeightUnit,
-                    wallThicknessStr = brickWallThickness,
-                    wallThicknessUnit = brickWallThicknessUnit,
-                    brickLengthStr = brickLen,
-                    brickWidthStr = brickWid,
-                    brickHeightStr = brickHgt,
-                    brickUnit = brickSizeUnit,
-                    mortarThicknessMmStr = brickMortarMm,
-                    wastagePercentStr = brickWastage
-                )
-                if (brickResult != null) {
-                    val wallCuFt = constructionCuMetersToVolume(brickResult.wallVolumeCuM, "cu ft")
-                    val wallSqFt = constructionSqMetersToArea(brickResult.wallAreaSqM, "sq ft")
-                    val brickCostResult = computeBrickCost(
-                        totalBricksNeeded = brickResult.totalBricksNeeded,
-                        unitPriceStr = brickPrice,
-                        lotSizeStr = brickLotSize
-                    )
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        backgroundColor = Color(0xFF0D47A1),
-                        elevation = 6.dp
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 4.dp
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                "BRICKS REQUIRED",
-                                style = MaterialTheme.typography.caption,
-                                color = Color(0xFFBBDEFB),
-                                fontWeight = FontWeight.Bold
+                                "2. Brick Size, Mortar & Wastage",
+                                style = MaterialTheme.typography.subtitle1,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
                             )
-                            Text(
-                                "${brickResult.totalBricksNeeded} Bricks",
-                                style = MaterialTheme.typography.h4,
-                                color = Color.White,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Divider(
-                                color = Color.White.copy(alpha = 0.25f),
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                            MetricRow("Wall Area", "${formatMeasure(wallSqFt)} sq ft (${formatMeasure(brickResult.wallAreaSqM)} m²)")
-                            MetricRow("Wall Volume", "${formatMeasure(wallCuFt)} cu ft (${formatMeasure(brickResult.wallVolumeCuM, 3)} m³)")
-                            MetricRow("Base Bricks (0% wastage)", "${brickResult.bricksWithoutWastage} pcs")
-                            MetricRow("Extra for Wastage", "+${brickResult.wastageBricks} pcs")
-                            MetricRow("Exact Calculation", formatMeasure(brickResult.exactBricks, 1))
-
-                            if (brickCostResult != null) {
-                                Divider(
-                                    color = Color.White.copy(alpha = 0.25f),
-                                    modifier = Modifier.padding(vertical = 4.dp)
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                QuickPresetChip(
+                                    label = "9×4.5×3 in",
+                                    selected = brickLen == "9" && brickWid == "4.5" && brickHgt == "3" && brickSizeUnit == "in"
+                                ) {
+                                    brickLen = "9"; brickWid = "4.5"; brickHgt = "3"; brickSizeUnit = "in"
+                                }
+                                QuickPresetChip(
+                                    label = "19×9×9 cm",
+                                    selected = brickLen == "19" && brickWid == "9" && brickHgt == "9" && brickSizeUnit == "cm"
+                                ) {
+                                    brickLen = "19"; brickWid = "9"; brickHgt = "9"; brickSizeUnit = "cm"
+                                }
+                                QuickPresetChip(
+                                    label = "40×20×20 cm Block",
+                                    selected = brickLen == "40" && brickWid == "20" && brickHgt == "20" && brickSizeUnit == "cm"
+                                ) {
+                                    brickLen = "40"; brickWid = "20"; brickHgt = "20"; brickSizeUnit = "cm"
+                                }
+                            }
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                CONSTRUCTION_LENGTH_UNITS.forEach { u ->
+                                    QuickPresetChip(
+                                        label = "Unit: $u",
+                                        selected = brickSizeUnit == u
+                                    ) { brickSizeUnit = u }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = brickLen,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickLen = it },
+                                    label = { Text("L ($brickSizeUnit)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
                                 )
+                                OutlinedTextField(
+                                    value = brickWid,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWid = it },
+                                    label = { Text("W ($brickSizeUnit)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = brickHgt,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickHgt = it },
+                                    label = { Text("H ($brickSizeUnit)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = brickMortarMm,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickMortarMm = it },
+                                    label = { Text("Mortar (mm)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = brickWastage,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWastage = it },
+                                    label = { Text("Wastage %") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 4.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "3. Brick Price & Lot Size Cost (Optional)",
+                                style = MaterialTheme.typography.subtitle1,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = brickPrice,
+                                    onValueChange = { input ->
+                                        if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                                            brickPrice = input
+                                        }
+                                    },
+                                    label = { Text("Price per Lot / Unit (₹)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                OutlinedTextField(
+                                    value = brickLotSize,
+                                    onValueChange = { input ->
+                                        if (input.isEmpty() || input.matches(Regex("^\\d*$"))) {
+                                            brickLotSize = input
+                                        }
+                                    },
+                                    label = { Text("Lot Size (Bricks)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    "ESTIMATED BRICK COST",
+                                    "Lot Size Presets: ",
+                                    style = MaterialTheme.typography.caption,
+                                    color = Color(0xFF64748B),
+                                    modifier = Modifier.padding(end = 4.dp)
+                                )
+                                listOf(
+                                    "1" to "Per Brick",
+                                    "1000" to "1,000",
+                                    "1500" to "1,500",
+                                    "15000" to "15,000"
+                                ).forEach { (size, label) ->
+                                    QuickPresetChip(
+                                        label = label,
+                                        selected = brickLotSize == size
+                                    ) { brickLotSize = size }
+                                }
+                            }
+                        }
+                    }
+
+                    val brickResult = computeBrickRequirement(
+                        wallLengthStr = brickWallLength,
+                        wallLengthUnit = brickWallLengthUnit,
+                        wallHeightStr = brickWallHeight,
+                        wallHeightUnit = brickWallHeightUnit,
+                        wallThicknessStr = brickWallThickness,
+                        wallThicknessUnit = brickWallThicknessUnit,
+                        brickLengthStr = brickLen,
+                        brickWidthStr = brickWid,
+                        brickHeightStr = brickHgt,
+                        brickUnit = brickSizeUnit,
+                        mortarThicknessMmStr = brickMortarMm,
+                        wastagePercentStr = brickWastage
+                    )
+                    if (brickResult != null) {
+                        val wallCuFt = constructionCuMetersToVolume(brickResult.wallVolumeCuM, "cu ft")
+                        val wallSqFt = constructionSqMetersToArea(brickResult.wallAreaSqM, "sq ft")
+                        val brickCostResult = computeBrickCost(
+                            totalBricksNeeded = brickResult.totalBricksNeeded,
+                            unitPriceStr = brickPrice,
+                            lotSizeStr = brickLotSize
+                        )
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            backgroundColor = Color(0xFF0D47A1),
+                            elevation = 6.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "BRICKS REQUIRED FOR WALL",
                                     style = MaterialTheme.typography.caption,
                                     color = Color(0xFFBBDEFB),
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "₹${formatMeasure(brickCostResult.totalCostExact, 2)}",
+                                    "${brickResult.totalBricksNeeded} Bricks",
                                     style = MaterialTheme.typography.h4,
-                                    color = Color(0xFFFFD54F),
+                                    color = Color.White,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                MetricRow(
-                                    "Price per Brick",
-                                    "₹${formatMeasure(brickCostResult.pricePerBrick, 2)}"
+                                Divider(
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
                                 )
-                                MetricRow(
-                                    "Lots Needed",
-                                    "${formatMeasure(brickCostResult.totalLotsNeeded, 2)} lots (${brickCostResult.fullLotsNeeded} full lots of ${brickCostResult.lotSize})"
-                                )
-                                if (brickCostResult.lotSize > 1) {
-                                    MetricRow(
-                                        "Full Lots Total Cost",
-                                        "₹${formatMeasure(brickCostResult.totalCostFullLots, 2)} (${brickCostResult.fullLotsNeeded} × ₹${formatMeasure(brickCostResult.unitPrice)})"
+                                MetricRow("Wall Area", "${formatMeasure(wallSqFt)} sq ft (${formatMeasure(brickResult.wallAreaSqM)} m²)")
+                                MetricRow("Wall Volume", "${formatMeasure(wallCuFt)} cu ft (${formatMeasure(brickResult.wallVolumeCuM, 3)} m³)")
+                                MetricRow("Base Bricks (0% wastage)", "${brickResult.bricksWithoutWastage} pcs")
+                                MetricRow("Extra for Wastage", "+${brickResult.wastageBricks} pcs")
+                                MetricRow("Exact Calculation", formatMeasure(brickResult.exactBricks, 1))
+
+                                if (brickCostResult != null) {
+                                    Divider(
+                                        color = Color.White.copy(alpha = 0.25f),
+                                        modifier = Modifier.padding(vertical = 4.dp)
                                     )
+                                    Text(
+                                        "ESTIMATED BRICK COST",
+                                        style = MaterialTheme.typography.caption,
+                                        color = Color(0xFFBBDEFB),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "₹${formatMeasure(brickCostResult.totalCostExact, 2)}",
+                                        style = MaterialTheme.typography.h4,
+                                        color = Color(0xFFFFD54F),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    MetricRow(
+                                        "Price per Brick",
+                                        "₹${formatMeasure(brickCostResult.pricePerBrick, 2)}"
+                                    )
+                                    MetricRow(
+                                        "Lots Needed",
+                                        "${formatMeasure(brickCostResult.totalLotsNeeded, 2)} lots (${brickCostResult.fullLotsNeeded} full lots of ${brickCostResult.lotSize})"
+                                    )
+                                    if (brickCostResult.lotSize > 1) {
+                                        MetricRow(
+                                            "Full Lots Total Cost",
+                                            "₹${formatMeasure(brickCostResult.totalCostFullLots, 2)} (${brickCostResult.fullLotsNeeded} × ₹${formatMeasure(brickCostResult.unitPrice)})"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // BRICK FLOORING CARDS
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 4.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "1. Floor Surface Area",
+                                style = MaterialTheme.typography.subtitle1,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ConstructionModeChip(
+                                    label = "By Length × Width",
+                                    selected = !brickFloorByArea,
+                                    modifier = Modifier.weight(1f)
+                                ) { brickFloorByArea = false }
+                                ConstructionModeChip(
+                                    label = "By Total Area",
+                                    selected = brickFloorByArea,
+                                    modifier = Modifier.weight(1f)
+                                ) { brickFloorByArea = true }
+                            }
+
+                            if (!brickFloorByArea) {
+                                DimensionUnitField(
+                                    label = "Floor Length",
+                                    value = brickFloorLen,
+                                    onValueChange = { brickFloorLen = it },
+                                    unit = brickFloorLenUnit,
+                                    units = CONSTRUCTION_LENGTH_UNITS,
+                                    onUnitChange = { brickFloorLenUnit = it }
+                                )
+                                DimensionUnitField(
+                                    label = "Floor Width",
+                                    value = brickFloorWid,
+                                    onValueChange = { brickFloorWid = it },
+                                    unit = brickFloorWidUnit,
+                                    units = CONSTRUCTION_LENGTH_UNITS,
+                                    onUnitChange = { brickFloorWidUnit = it }
+                                )
+                            } else {
+                                DimensionUnitField(
+                                    label = "Total Floor Area",
+                                    value = brickFloorArea,
+                                    onValueChange = { brickFloorArea = it },
+                                    unit = brickFloorAreaUnit,
+                                    units = CONSTRUCTION_AREA_UNITS,
+                                    onUnitChange = { brickFloorAreaUnit = it }
+                                )
+                            }
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 4.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "2. Brick Size, Laying Style & Joint",
+                                style = MaterialTheme.typography.subtitle1,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                QuickPresetChip(
+                                    label = "9×4.5×3 in",
+                                    selected = brickLen == "9" && brickWid == "4.5" && brickHgt == "3" && brickSizeUnit == "in"
+                                ) {
+                                    brickLen = "9"; brickWid = "4.5"; brickHgt = "3"; brickSizeUnit = "in"
+                                }
+                                QuickPresetChip(
+                                    label = "19×9×9 cm",
+                                    selected = brickLen == "19" && brickWid == "9" && brickHgt == "9" && brickSizeUnit == "cm"
+                                ) {
+                                    brickLen = "19"; brickWid = "9"; brickHgt = "9"; brickSizeUnit = "cm"
+                                }
+                                QuickPresetChip(
+                                    label = "40×20×20 cm Block",
+                                    selected = brickLen == "40" && brickWid == "20" && brickHgt == "20" && brickSizeUnit == "cm"
+                                ) {
+                                    brickLen = "40"; brickWid = "20"; brickHgt = "20"; brickSizeUnit = "cm"
+                                }
+                            }
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                CONSTRUCTION_LENGTH_UNITS.forEach { u ->
+                                    QuickPresetChip(
+                                        label = "Unit: $u",
+                                        selected = brickSizeUnit == u
+                                    ) { brickSizeUnit = u }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = brickLen,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickLen = it },
+                                    label = { Text("L ($brickSizeUnit)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = brickWid,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWid = it },
+                                    label = { Text("W ($brickSizeUnit)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = brickHgt,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickHgt = it },
+                                    label = { Text("H ($brickSizeUnit)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Text(
+                                "Laying Style (Top Face):",
+                                style = MaterialTheme.typography.caption,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF334155)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ConstructionModeChip(
+                                    label = "Flat Laying (L × W)",
+                                    selected = brickLayingStyle == "flat",
+                                    modifier = Modifier.weight(1f)
+                                ) { brickLayingStyle = "flat" }
+                                ConstructionModeChip(
+                                    label = "On-Edge Laying (L × H)",
+                                    selected = brickLayingStyle == "edge",
+                                    modifier = Modifier.weight(1f)
+                                ) { brickLayingStyle = "edge" }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = brickFloorJointMm,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickFloorJointMm = it },
+                                    label = { Text("Joint Gap (mm)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = brickWastage,
+                                    onValueChange = { if (it.isEmpty() || it.matches(Regex("^\\d*\\.?\\d*$"))) brickWastage = it },
+                                    label = { Text("Wastage %") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                listOf("0" to "0 mm (Dry)", "5" to "5 mm", "10" to "10 mm").forEach { (mm, label) ->
+                                    QuickPresetChip(
+                                        label = label,
+                                        selected = brickFloorJointMm == mm
+                                    ) { brickFloorJointMm = mm }
+                                }
+                            }
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 4.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "3. Brick Price & Lot Size Cost (Optional)",
+                                style = MaterialTheme.typography.subtitle1,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = brickPrice,
+                                    onValueChange = { input ->
+                                        if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                                            brickPrice = input
+                                        }
+                                    },
+                                    label = { Text("Price per Lot / Unit (₹)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                OutlinedTextField(
+                                    value = brickLotSize,
+                                    onValueChange = { input ->
+                                        if (input.isEmpty() || input.matches(Regex("^\\d*$"))) {
+                                            brickLotSize = input
+                                        }
+                                    },
+                                    label = { Text("Lot Size (Bricks)") },
+                                    singleLine = true,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Lot Size Presets: ",
+                                    style = MaterialTheme.typography.caption,
+                                    color = Color(0xFF64748B),
+                                    modifier = Modifier.padding(end = 4.dp)
+                                )
+                                listOf(
+                                    "1" to "Per Brick",
+                                    "1000" to "1,000",
+                                    "1500" to "1,500",
+                                    "15000" to "15,000"
+                                ).forEach { (size, label) ->
+                                    QuickPresetChip(
+                                        label = label,
+                                        selected = brickLotSize == size
+                                    ) { brickLotSize = size }
+                                }
+                            }
+                        }
+                    }
+
+                    val brickFloorResult = computeBrickFloorRequirement(
+                        floorByArea = brickFloorByArea,
+                        floorLengthStr = brickFloorLen,
+                        floorLengthUnit = brickFloorLenUnit,
+                        floorWidthStr = brickFloorWid,
+                        floorWidthUnit = brickFloorWidUnit,
+                        floorAreaStr = brickFloorArea,
+                        floorAreaUnit = brickFloorAreaUnit,
+                        brickLengthStr = brickLen,
+                        brickWidthStr = brickWid,
+                        brickHeightStr = brickHgt,
+                        brickUnit = brickSizeUnit,
+                        layingStyle = brickLayingStyle,
+                        jointThicknessMmStr = brickFloorJointMm,
+                        wastagePercentStr = brickWastage
+                    )
+                    if (brickFloorResult != null) {
+                        val floorSqFt = constructionSqMetersToArea(brickFloorResult.floorAreaSqM, "sq ft")
+                        val singleBrickFaceSqFt = constructionSqMetersToArea(brickFloorResult.singleBrickFaceAreaSqM, "sq ft")
+                        val brickCostResult = computeBrickCost(
+                            totalBricksNeeded = brickFloorResult.totalBricksNeeded,
+                            unitPriceStr = brickPrice,
+                            lotSizeStr = brickLotSize
+                        )
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            backgroundColor = Color(0xFF0D47A1),
+                            elevation = 6.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "BRICKS REQUIRED FOR FLOORING",
+                                    style = MaterialTheme.typography.caption,
+                                    color = Color(0xFFBBDEFB),
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "${brickFloorResult.totalBricksNeeded} Bricks",
+                                    style = MaterialTheme.typography.h4,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Divider(
+                                    color = Color.White.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                                MetricRow("Floor Area", "${formatMeasure(floorSqFt)} sq ft (${formatMeasure(brickFloorResult.floorAreaSqM)} m²)")
+                                MetricRow(
+                                    "Laying Style",
+                                    if (brickLayingStyle == "edge") "On-Edge Laying (L × H)" else "Flat Laying (L × W)"
+                                )
+                                MetricRow("Single Brick Covered Area", "${formatMeasure(singleBrickFaceSqFt, 3)} sq ft (${formatMeasure(brickFloorResult.singleBrickFaceAreaSqM * 10000.0, 1)} cm²)")
+                                MetricRow("Base Bricks (0% wastage)", "${brickFloorResult.bricksWithoutWastage} pcs")
+                                MetricRow("Extra for Wastage", "+${brickFloorResult.wastageBricks} pcs")
+                                MetricRow("Exact Calculation", formatMeasure(brickFloorResult.exactBricks, 1))
+
+                                if (brickCostResult != null) {
+                                    Divider(
+                                        color = Color.White.copy(alpha = 0.25f),
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                    Text(
+                                        "ESTIMATED BRICK COST",
+                                        style = MaterialTheme.typography.caption,
+                                        color = Color(0xFFBBDEFB),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "₹${formatMeasure(brickCostResult.totalCostExact, 2)}",
+                                        style = MaterialTheme.typography.h4,
+                                        color = Color(0xFFFFD54F),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    MetricRow(
+                                        "Price per Brick",
+                                        "₹${formatMeasure(brickCostResult.pricePerBrick, 2)}"
+                                    )
+                                    MetricRow(
+                                        "Lots Needed",
+                                        "${formatMeasure(brickCostResult.totalLotsNeeded, 2)} lots (${brickCostResult.fullLotsNeeded} full lots of ${brickCostResult.lotSize})"
+                                    )
+                                    if (brickCostResult.lotSize > 1) {
+                                        MetricRow(
+                                            "Full Lots Total Cost",
+                                            "₹${formatMeasure(brickCostResult.totalCostFullLots, 2)} (${brickCostResult.fullLotsNeeded} × ₹${formatMeasure(brickCostResult.unitPrice)})"
+                                        )
+                                    }
                                 }
                             }
                         }
