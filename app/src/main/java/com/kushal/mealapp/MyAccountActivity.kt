@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -112,13 +111,6 @@ private fun formatTimestamp(ms: Long?): String {
     return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(ms))
 }
 
-private fun formatBytes(bytes: Long): String = when {
-    bytes <= 0L -> "0 B"
-    bytes < 1024L -> "$bytes B"
-    bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-    else -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MyAccountScreen(
@@ -166,10 +158,6 @@ fun MyAccountScreen(
     val autoSyncEnabled = remember(refreshTrigger) { DriveBackupManager.isAutoSyncEnabled(context) }
     val lastSyncTimeMs = mealPrefs.getLong("last_drive_sync_time", 0L)
         .takeIf { it > 0L } ?: mealPrefs.getLong("last_synced_time", 0L)
-
-    val dbFile = remember(refreshTrigger) { context.getDatabasePath("app_database") }
-    val dbExists = dbFile.exists()
-    val dbSizeBytes = if (dbExists) dbFile.length() else 0L
 
     LaunchedEffect(refreshTrigger, googleAccount) {
         expenseMonthsCount = DriveBackupManager.getExpenseMonthsCount(context)
@@ -322,12 +310,6 @@ fun MyAccountScreen(
                 AccountDetailRow("Google Account", if (googleAccount != null) "Connected" else "Not connected")
                 AccountDetailRow("Name", googleAccount?.displayName ?: firebaseUser?.displayName ?: "—")
                 AccountDetailRow("Email", displayEmail ?: "—")
-                AccountDetailRow("Firebase Auth", if (firebaseUser != null) "Active" else "Not linked")
-                if (firebaseUser != null) {
-                    val uid = firebaseUser.uid
-                    val shortUid = if (uid.length > 14) "${uid.take(8)}...${uid.takeLast(4)}" else uid
-                    AccountDetailRow("Firebase UID", shortUid)
-                }
                 AccountDetailRow(
                     "App Access",
                     when (accessStatus) {
@@ -398,8 +380,6 @@ fun MyAccountScreen(
                     }
                 }
                 driveBackupInfo?.let { info ->
-                    AccountDetailRow("Backup File", info.fileName)
-                    AccountDetailRow("Cloud Backup Size", formatBytes(info.sizeBytes))
                     AccountDetailRow("Last Cloud Update", formatTimestamp(info.modifiedTimeMs))
                 }
                 HorizontalDivider(
@@ -414,19 +394,6 @@ fun MyAccountScreen(
                         else -> "Free Trial ($expenseMonthsCount/3 mo of My Expenses)"
                     }
                 )
-            }
-
-            // Local Database Details Card
-            AccountSectionCard(
-                title = "Local Device Database",
-                icon = Icons.Default.Storage,
-                iconTint = Color(0xFF0F766E),
-                iconBg = Color(0xFFCCFBF1)
-            ) {
-                AccountDetailRow("Database File", dbFile.name)
-                AccountDetailRow("Status", if (dbExists) "Available on device" else "Not created yet")
-                AccountDetailRow("Database Size", formatBytes(dbSizeBytes))
-                AccountDetailRow("My Expenses Months", "$expenseMonthsCount month(s)")
             }
 
             // Action Buttons

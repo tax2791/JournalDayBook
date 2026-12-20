@@ -168,6 +168,9 @@ class HomeActivity : ComponentActivity() {
         appUpdateManager = AppUpdateManagerFactory.create(this)
         checkForUpdate()
         refreshAccessState()
+        if (AppAccessManager.isGoogleSignedIn(this)) {
+            GoogleUserProfileStore.ensureLinkedAndSaved(this)
+        }
 
         MobileAds.initialize(this) {
             println("✅ AdMob initialized successfully")
@@ -1791,15 +1794,6 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp, start = 4.dp)
-                        )
-
-                        OfflineActionCard(
-                            title = "Backup & Restore",
-                            subtitle = "Google Drive Sync & Offline Mobile DB Export/Import",
-                            iconEmoji = "☁️",
-                            badgeColor = Color(0xFF1976D2),
-                            bgColor = Color(0xFFE3F2FD),
-                            onClick = { onNavigate(GoogleSignInActivity::class.java) }
                         )
 
                         OfflineActionCard(

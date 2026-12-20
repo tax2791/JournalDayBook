@@ -94,10 +94,14 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
     private lateinit var billingClient: BillingClient
     private val isBillingConnected = mutableStateOf(false)
     private val playConsoleProducts = mutableStateOf<Map<String, ProductDetails>>(emptyMap())
+    private val isProUserState = mutableStateOf(false)
     private var pendingTransaction: PendingTransaction? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        isProUserState.value = getSharedPreferences("SessionPrefs", MODE_PRIVATE)
+            .getBoolean("isProVersion", false)
 
         val name = intent.getStringExtra("name") ?: ""
         val item = intent.getStringExtra("item") ?: ""
@@ -112,6 +116,17 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
             pendingTransaction = PendingTransaction(name, item, meal, expenditure, price, date, depositTo)
         }
 
+        // Sync PRO status from Google account (Firestore) if signed in
+        if (!isProUserState.value) {
+            GoogleUserProfileStore.fetchProStatusFromCloud(this) { isCloudPro ->
+                if (isCloudPro) {
+                    runOnUiThread { isProUserState.value = true }
+                }
+            }
+        } else {
+            GoogleUserProfileStore.markProActive(this)
+        }
+
         // Initialize Official Google Play Billing Client
         setupPlayBilling()
 
@@ -122,6 +137,7 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
                     pendingDetails = pendingTransaction,
                     isBillingConnected = isBillingConnected.value,
                     playConsoleProducts = playConsoleProducts.value,
+                    isProUser = isProUserState.value,
                     onSubscribeClick = { plan ->
                         launchPlayStoreBilling(plan)
                     },
@@ -371,19 +387,32 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
     }
 
     private fun restorePlayStorePurchases() {
+        // 1. Check Google account PRO status from Cloud Firestore (email-specific across phones)
+        GoogleUserProfileStore.fetchProStatusFromCloud(this) { isCloudPro ->
+            if (isCloudPro) {
+                runOnUiThread {
+                    isProUserState.value = true
+                    Toast.makeText(this, "PRO Membership restored for your Google account! 🌟", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        // 2. Also query active purchases from Google Play Store
         if (!billingClient.isReady) {
             startBillingConnection()
-            Toast.makeText(this, "Connecting to Google Play...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Checking Google Play & account purchases...", Toast.LENGTH_SHORT).show()
             return
         }
 
         queryActivePurchases()
-        Toast.makeText(this, "Querying active purchases from Google Play...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Checking Google Play & account purchases...", Toast.LENGTH_SHORT).show()
     }
 
     private fun activateProInSession() {
         getSharedPreferences("SessionPrefs", MODE_PRIVATE).edit().putBoolean("isProVersion", true).commit()
+        GoogleUserProfileStore.markProActive(this)
         runOnUiThread {
+            isProUserState.value = true
             Toast.makeText(this, "Google Play Purchase Verified! PRO Activated 🌟", Toast.LENGTH_LONG).show()
         }
     }
@@ -419,6 +448,7 @@ fun ProBillingScreen(
     pendingDetails: PendingTransaction?,
     isBillingConnected: Boolean,
     playConsoleProducts: Map<String, ProductDetails>,
+    isProUser: Boolean,
     onSubscribeClick: (BillingPlan) -> Unit,
     onRestorePurchases: () -> Unit,
     onBack: () -> Unit,
@@ -428,7 +458,6 @@ fun ProBillingScreen(
     val coroutineScope = rememberCoroutineScope()
     val sharedPrefs = remember { context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE) }
 
-    var isProUser by remember { mutableStateOf(sharedPrefs.getBoolean("isProVersion", false)) }
     var selectedPlan by remember { mutableStateOf(BillingPlan.YEARLY) }
     var isSubmittingTransaction by remember { mutableStateOf(false) }
 

@@ -151,7 +151,9 @@ fun AppAccessGateScreen(
                     firebaseAuth.signInWithCredential(credential)
                         .addOnCompleteListener { authTask ->
                             isSigningIn = false
-                            if (!authTask.isSuccessful) {
+                            if (authTask.isSuccessful) {
+                                GoogleUserProfileStore.saveBasicProfile(context, account)
+                            } else {
                                 Log.w("AppAccessGate", "Firebase link failed", authTask.exception)
                             }
                             Toast.makeText(
