@@ -70,7 +70,8 @@ object GoogleUserProfileStore {
         isPro: Boolean,
         proPlan: String? = null,
         productId: String? = null,
-        productType: String? = null
+        productType: String? = null,
+        unlimitedBackup: Boolean? = null
     ) {
         context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
             .edit()
@@ -85,13 +86,16 @@ object GoogleUserProfileStore {
                     remove(KEY_PRO_PRODUCT_ID)
                     remove(KEY_PRO_PRODUCT_TYPE)
                 }
+                if (unlimitedBackup != null) {
+                    putBoolean("unlimitedBackup", unlimitedBackup)
+                }
             }
             .apply()
     }
 
     /** Clears cached local PRO status and sync timestamps (call on sign-out, delete, or logged-out state). */
     fun clearLocalPro(context: Context) {
-        setLocalPro(context, false)
+        setLocalPro(context, false, unlimitedBackup = false)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -128,17 +132,19 @@ object GoogleUserProfileStore {
             if (getTask.isSuccessful && getTask.result != null) {
                 val snapshot = getTask.result
                 val cloudPro = snapshot.getBoolean("isPro") == true
+                val cloudUnlimitedBackup = snapshot.getBoolean("unlimitedBackup") == true
                 if (!snapshot.exists()) {
                     data["createdAt"] = FieldValue.serverTimestamp()
                     data["isPro"] = false
                 }
-                // Cloud Firestore is the single source of truth — never trust stale local PRO
+                // Cloud Firestore is the single source of truth — never trust stale local flags
                 setLocalPro(
                     context = context,
                     isPro = cloudPro,
                     proPlan = snapshot.getString("proPlan"),
                     productId = snapshot.getString("proProductId"),
-                    productType = snapshot.getString("proProductType")
+                    productType = snapshot.getString("proProductType"),
+                    unlimitedBackup = cloudUnlimitedBackup
                 )
                 onProResolved?.invoke(cloudPro)
             } else {
@@ -154,7 +160,7 @@ object GoogleUserProfileStore {
                         .apply()
                 }
                 .addOnFailureListener { e ->
-                    Log.w(TAG, "Failed to save users/$uid", e)
+                    Log.w(TAG, "Failed to save user profile in Firestore", e)
                 }
         }
     }
@@ -204,7 +210,7 @@ object GoogleUserProfileStore {
             .document(uid)
             .set(data, SetOptions.merge())
             .addOnFailureListener { e ->
-                Log.w(TAG, "Failed to save isPro=true for users/$uid", e)
+                Log.w(TAG, "Failed to save PRO flag in Firestore", e)
             }
         return true
     }
@@ -225,12 +231,14 @@ object GoogleUserProfileStore {
             .get()
             .addOnSuccessListener { snapshot ->
                 val cloudPro = snapshot.getBoolean("isPro") == true
+                val cloudUnlimitedBackup = snapshot.getBoolean("unlimitedBackup") == true
                 setLocalPro(
                     context = context,
                     isPro = cloudPro,
                     proPlan = snapshot.getString("proPlan"),
                     productId = snapshot.getString("proProductId"),
-                    productType = snapshot.getString("proProductType")
+                    productType = snapshot.getString("proProductType"),
+                    unlimitedBackup = cloudUnlimitedBackup
                 )
                 onResult(cloudPro)
             }

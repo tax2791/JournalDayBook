@@ -84,6 +84,12 @@ object DriveBackupManager {
         return prefs.getBoolean("isProVersion", false)
     }
 
+    /** Promotional flag granted by admin in Firestore (`users/{uid}.unlimitedBackup = true`); ads stay visible. */
+    fun hasUnlimitedBackup(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+        return prefs.getBoolean("unlimitedBackup", false)
+    }
+
     /** Returns the number of distinct calendar months with My Expenses (meal1) records. */
     suspend fun getExpenseMonthsCount(context: Context): Int = withContext(Dispatchers.IO) {
         try {
@@ -106,7 +112,7 @@ object DriveBackupManager {
     }
 
     suspend fun requiresProForExpensesBackup(context: Context): Boolean {
-        if (isProUser(context)) return false
+        if (isProUser(context) || hasUnlimitedBackup(context)) return false
         return hasReachedThreeMonthsOfExpenses(context)
     }
 

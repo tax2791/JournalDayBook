@@ -189,7 +189,7 @@ class GoogleSignInActivity : ComponentActivity() {
                             val syncedAccount = GoogleSignIn.getLastSignedInAccount(context) ?: account
                             userState = syncedAccount
                             GoogleUserProfileStore.saveBasicProfile(context, syncedAccount)
-                            Log.d("SignIn", "Firebase sign-in completed for ${syncedAccount.displayName}")
+                            Log.d("SignIn", "Firebase sign-in completed")
                             Toast.makeText(context, "Logged in as ${syncedAccount.displayName} ✅", Toast.LENGTH_SHORT).show()
                         }
                     }

@@ -2006,29 +2006,40 @@ internal fun SmartMathCalculationBoxShared(
     var showKeypad by remember { mutableStateOf(false) }
     var isFullScreen by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var justEvaluated by remember { mutableStateOf(false) }
+    var lastEvaluatedResult by remember { mutableStateOf<Double?>(null) }
+    var pendingSteps by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingLastResult by remember { mutableStateOf<Double?>(null) }
 
-    val memoryValue by mealViewModel.calculatorMemoryValue.collectAsState(initial = 0.0)
+    val memoryValueState = mealViewModel.calculatorMemoryValue.collectAsState(initial = 0.0)
+    val memoryValue = memoryValueState.value
     val memoryHistory by mealViewModel.calculatorHistory.collectAsState(initial = emptyList())
 
     val evalResult = remember(mathInput) {
         if (mathInput.isBlank()) null else database.evaluateMathExpression(mathInput)
     }
 
+    fun currentEvalResult(): Double? {
+        val trimmed = mathInput.trim()
+        return if (trimmed.isEmpty()) null else database.evaluateMathExpression(trimmed)
+    }
+
     fun handleMemoryAdd() {
-        val value = evalResult ?: return
+        val value = currentEvalResult() ?: return
         mealViewModel.addToCalculatorMemory(value, context)
         Toast.makeText(context, "M+ (${formatCalcNumber(value)}) saved", Toast.LENGTH_SHORT).show()
     }
 
     fun handleMemorySubtract() {
-        val value = evalResult ?: return
+        val value = currentEvalResult() ?: return
         mealViewModel.addToCalculatorMemory(-value, context)
         Toast.makeText(context, "M- (${formatCalcNumber(value)}) saved", Toast.LENGTH_SHORT).show()
     }
 
     fun handleMemoryRecall() {
-        val formatted = formatCalcNumber(memoryValue)
+        val formatted = formatCalcNumber(memoryValueState.value)
         mathInput = appendValueToExpression(mathInput, formatted)
+        justEvaluated = false
     }
 
     fun handleMemoryClear() {
@@ -2037,10 +2048,101 @@ internal fun SmartMathCalculationBoxShared(
     }
 
     fun handleSaveToHistory() {
-        val value = evalResult ?: return
-        if (mathInput.isBlank()) return
-        mealViewModel.saveCalculatorEntry(mathInput, value, context)
-        Toast.makeText(context, "Saved to calculator memory", Toast.LENGTH_SHORT).show()
+        val stepsToSave = pendingSteps.toMutableList()
+        var finalResult = pendingLastResult
+        val trimmed = mathInput.trim()
+        if (trimmed.isNotEmpty()) {
+            val currentVal = database.evaluateMathExpression(trimmed)
+            if (currentVal != null) {
+                val formatted = formatCalcNumber(currentVal)
+                if (!justEvaluated && trimmed != formatted) {
+                    stepsToSave.add("$trimmed=$formatted")
+                }
+                finalResult = currentVal
+            }
+        }
+        val resultToStore = finalResult ?: return
+        if (stepsToSave.isEmpty()) {
+            val fallbackExpr = if (trimmed.isNotEmpty()) trimmed else formatCalcNumber(resultToStore)
+            stepsToSave.add("$fallbackExpr=${formatCalcNumber(resultToStore)}")
+        }
+        mealViewModel.saveCalculatorEntry(stepsToSave.joinToString("\n"), resultToStore, context)
+        val count = stepsToSave.size
+        pendingSteps = emptyList()
+        pendingLastResult = null
+        Toast.makeText(
+            context,
+            if (count == 1) "Saved 1 step to history" else "Saved $count steps to history",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    fun handleEquals() {
+        val trimmed = mathInput.trim()
+        if (trimmed.isEmpty()) return
+        val value = database.evaluateMathExpression(trimmed) ?: return
+        val formattedResult = formatCalcNumber(value)
+        // Record step in memory buffer only — DB save happens when user taps Save
+        if (!justEvaluated && trimmed != formattedResult) {
+            pendingSteps = pendingSteps + "$trimmed=$formattedResult"
+        }
+        pendingLastResult = value
+        mathInput = formattedResult
+        lastEvaluatedResult = value
+        justEvaluated = true
+    }
+
+    fun handleKeyInput(key: String) {
+        val isMathSign = key in listOf("+", "-", "*", "/", "%", "x²", "√")
+        if (isMathSign) {
+            val base = if (justEvaluated && lastEvaluatedResult != null) {
+                formatCalcNumber(lastEvaluatedResult!!)
+            } else {
+                mathInput
+            }
+            mathInput = when (key) {
+                "x²" -> applySquareKey(base)
+                "√" -> applySqrtKey(base)
+                else -> base + key
+            }
+        } else if (justEvaluated) {
+            // Start a fresh number instead of concatenating onto the evaluated result
+            mathInput = if (key == ".") "0." else key
+        } else {
+            mathInput += key
+        }
+        justEvaluated = false
+    }
+
+    fun handleTextInputChange(newText: String) {
+        if (justEvaluated && lastEvaluatedResult != null &&
+            newText.length == mathInput.length + 1 &&
+            newText.startsWith(mathInput)
+        ) {
+            val ch = newText.last()
+            mathInput = when {
+                ch in listOf('+', '-', '*', '/', '%', '²') -> formatCalcNumber(lastEvaluatedResult!!) + ch
+                ch == '.' -> "0."
+                ch.isDigit() || ch == '(' -> ch.toString()
+                else -> newText
+            }
+        } else {
+            mathInput = newText
+        }
+        justEvaluated = false
+    }
+
+    fun handleClear() {
+        mathInput = ""
+        justEvaluated = false
+        lastEvaluatedResult = null
+    }
+
+    fun handleBackspace() {
+        if (mathInput.isNotEmpty()) {
+            mathInput = mathInput.dropLast(1)
+        }
+        justEvaluated = false
     }
 
     if (showHistoryDialog) {
@@ -2053,7 +2155,11 @@ internal fun SmartMathCalculationBoxShared(
             },
             onClearMemory = { handleMemoryClear() },
             onSelectHistory = { entry ->
-                mathInput = entry.expression
+                // Recall only the saved result of the selected historical calculation
+                val formatted = formatCalcNumber(entry.result)
+                mathInput = formatted
+                lastEvaluatedResult = entry.result
+                justEvaluated = true
                 showHistoryDialog = false
             },
             onDeleteHistory = { entry -> mealViewModel.deleteCalculatorEntry(entry) },
@@ -2068,12 +2174,16 @@ internal fun SmartMathCalculationBoxShared(
             evalResult = evalResult,
             memoryValue = memoryValue,
             historyCount = memoryHistory.size,
-            onInputChange = { mathInput = it },
-            onMemoryAdd = ::handleMemoryAdd,
-            onMemorySubtract = ::handleMemorySubtract,
-            onMemoryRecall = ::handleMemoryRecall,
-            onMemoryClear = ::handleMemoryClear,
-            onSaveHistory = ::handleSaveToHistory,
+            pendingStepsCount = pendingSteps.size,
+            onKeyInput = { handleKeyInput(it) },
+            onBackspace = { handleBackspace() },
+            onClear = { handleClear() },
+            onEquals = { handleEquals() },
+            onMemoryAdd = { handleMemoryAdd() },
+            onMemorySubtract = { handleMemorySubtract() },
+            onMemoryRecall = { handleMemoryRecall() },
+            onMemoryClear = { handleMemoryClear() },
+            onSaveHistory = { handleSaveToHistory() },
             onOpenHistory = { showHistoryDialog = true },
             onMinimize = { isFullScreen = false }
         )
@@ -2147,7 +2257,7 @@ internal fun SmartMathCalculationBoxShared(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFD32F2F),
-                            modifier = Modifier.clickable { mathInput = "" }
+                            modifier = Modifier.clickable { handleClear() }
                         )
                     }
                 }
@@ -2190,7 +2300,7 @@ internal fun SmartMathCalculationBoxShared(
             ) {
                 OutlinedTextField(
                     value = mathInput,
-                    onValueChange = { mathInput = it },
+                    onValueChange = { handleTextInputChange(it) },
                     placeholder = { Text("e.g. 50+25² or √144", fontSize = 12.sp) },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF002B49)),
@@ -2200,7 +2310,8 @@ internal fun SmartMathCalculationBoxShared(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (evalResult != null) Color(0xFF2E7D32) else Color(0xFF1565C0)
+                    color = if (evalResult != null) Color(0xFF2E7D32) else Color(0xFF1565C0),
+                    modifier = Modifier.clickable(enabled = evalResult != null) { handleEquals() }
                 ) {
                     Text(
                         text = when {
@@ -2216,16 +2327,18 @@ internal fun SmartMathCalculationBoxShared(
                     )
                 }
 
-                if (evalResult != null) {
+                if (evalResult != null || pendingSteps.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color(0xFFEDE7F6),
                         modifier = Modifier.clickable { handleSaveToHistory() }
                     ) {
                         Text(
-                            text = "💾",
-                            fontSize = 16.sp,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
+                            text = if (pendingSteps.isNotEmpty()) "💾 ${pendingSteps.size}" else "💾",
+                            fontSize = if (pendingSteps.isNotEmpty()) 13.sp else 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF6A1B9A),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp)
                         )
                     }
                 }
@@ -2237,20 +2350,14 @@ internal fun SmartMathCalculationBoxShared(
                     canEvaluate = evalResult != null,
                     digitBg = digitBg,
                     digitTextColor = digitTextColor,
-                    onKeyClick = { key ->
-                        mathInput = when (key) {
-                            "x²" -> applySquareKey(mathInput)
-                            "√" -> applySqrtKey(mathInput)
-                            else -> mathInput + key
-                        }
-                    },
-                    onBackspace = { if (mathInput.isNotEmpty()) mathInput = mathInput.dropLast(1) },
-                    onClear = { mathInput = "" },
-                    onMemoryAdd = ::handleMemoryAdd,
-                    onMemorySubtract = ::handleMemorySubtract,
-                    onMemoryRecall = ::handleMemoryRecall,
-                    onMemoryClear = ::handleMemoryClear,
-                    onSaveHistory = ::handleSaveToHistory
+                    onKeyClick = { handleKeyInput(it) },
+                    onBackspace = { handleBackspace() },
+                    onClear = { handleClear() },
+                    onEquals = { handleEquals() },
+                    onMemoryAdd = { handleMemoryAdd() },
+                    onMemorySubtract = { handleMemorySubtract() },
+                    onMemoryRecall = { handleMemoryRecall() },
+                    onMemoryClear = { handleMemoryClear() }
                 )
             }
         }
@@ -2265,19 +2372,19 @@ private fun SmartMathKeypadHome(
     onKeyClick: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
+    onEquals: () -> Unit,
     onMemoryAdd: () -> Unit,
     onMemorySubtract: () -> Unit,
     onMemoryRecall: () -> Unit,
-    onMemoryClear: () -> Unit,
-    onSaveHistory: () -> Unit
+    onMemoryClear: () -> Unit
 ) {
-    val utilityRow = listOf("M+", "M-", "MR", "MC", "(", ")", "💾")
+    val utilityRow = listOf("M+", "M-", "MR", "MC", "(", ")", "⌫")
     val keys = listOf(
         listOf("C", "x²", "√", "÷"),
         listOf("7", "8", "9", "×"),
         listOf("4", "5", "6", "-"),
         listOf("1", "2", "3", "+"),
-        listOf("0", ".", "%", "⌫")
+        listOf("%", "0", ".", "=")
     )
 
     Column(
@@ -2289,11 +2396,11 @@ private fun SmartMathKeypadHome(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             utilityRow.forEach { util ->
-                val isSave = util == "💾"
-                val enabled = if (util in listOf("M+", "M-", "💾")) canEvaluate else true
+                val isBackspace = util == "⌫"
+                val enabled = if (util in listOf("M+", "M-")) canEvaluate else true
                 Surface(
                     shape = RoundedCornerShape(7.dp),
-                    color = if (isSave) Color(0xFFEDE7F6) else Color(0xFFE0F2FE),
+                    color = if (isBackspace) Color(0xFFFFEBEE) else Color(0xFFE0F2FE),
                     modifier = Modifier
                         .weight(1f)
                         .height(30.dp)
@@ -2303,7 +2410,7 @@ private fun SmartMathKeypadHome(
                                 "M-" -> onMemorySubtract()
                                 "MR" -> onMemoryRecall()
                                 "MC" -> onMemoryClear()
-                                "💾" -> onSaveHistory()
+                                "⌫" -> onBackspace()
                                 else -> onKeyClick(util)
                             }
                         }
@@ -2313,7 +2420,7 @@ private fun SmartMathKeypadHome(
                             text = util,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (!enabled) Color(0xFF94A3B8) else if (isSave) Color(0xFF6A1B9A) else Color(0xFF0369A1)
+                            color = if (!enabled) Color(0xFF94A3B8) else if (isBackspace) Color(0xFFD32F2F) else Color(0xFF0369A1)
                         )
                     }
                 }
@@ -2328,17 +2435,16 @@ private fun SmartMathKeypadHome(
                 row.forEach { key ->
                     val isOperator = key in listOf("÷", "×", "-", "+", "%")
                     val isFunc = key in listOf("x²", "√")
-                    val isBackspace = key == "⌫"
+                    val isEquals = key == "="
                     val btnBg = when {
                         key == "C" -> Color(0xFFD32F2F)
-                        isBackspace -> Color(0xFFFFEBEE)
+                        isEquals -> if (canEvaluate) Color(0xFF2E7D32) else Color(0xFF90A4AE)
                         isOperator -> Color(0xFF1565C0)
                         isFunc -> Color(0xFF7B1FA2)
                         else -> digitBg
                     }
                     val btnTextColor = when {
-                        key == "C" || isOperator || isFunc -> Color.White
-                        isBackspace -> Color(0xFFD32F2F)
+                        key == "C" || isEquals || isOperator || isFunc -> Color.White
                         else -> digitTextColor
                     }
 
@@ -2349,10 +2455,10 @@ private fun SmartMathKeypadHome(
                         modifier = Modifier
                             .weight(1f)
                             .height(36.dp)
-                            .clickable {
+                            .clickable(enabled = if (isEquals) canEvaluate else true) {
                                 when (key) {
                                     "C" -> onClear()
-                                    "⌫" -> onBackspace()
+                                    "=" -> onEquals()
                                     "÷" -> onKeyClick("/")
                                     "×" -> onKeyClick("*")
                                     else -> onKeyClick(key)
@@ -2362,7 +2468,7 @@ private fun SmartMathKeypadHome(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = key,
-                                fontSize = 14.sp,
+                                fontSize = if (isEquals) 18.sp else 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = btnTextColor
                             )
@@ -2380,7 +2486,11 @@ private fun FullScreenSmartCalculatorDialog(
     evalResult: Double?,
     memoryValue: Double,
     historyCount: Int,
-    onInputChange: (String) -> Unit,
+    pendingStepsCount: Int,
+    onKeyInput: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onClear: () -> Unit,
+    onEquals: () -> Unit,
     onMemoryAdd: () -> Unit,
     onMemorySubtract: () -> Unit,
     onMemoryRecall: () -> Unit,
@@ -2389,13 +2499,13 @@ private fun FullScreenSmartCalculatorDialog(
     onOpenHistory: () -> Unit,
     onMinimize: () -> Unit
 ) {
-    val memoryStrip = listOf("M+", "M-", "MR", "MC", "(", ")")
+    val memoryStrip = listOf("M+", "M-", "MR", "MC", "(", ")", "⌫")
     val rows = listOf(
         listOf("C", "x²", "√", "÷"),
         listOf("7", "8", "9", "×"),
         listOf("4", "5", "6", "-"),
         listOf("1", "2", "3", "+"),
-        listOf("%", "0", ".", "⌫")
+        listOf("%", "0", ".", "=")
     )
 
     Dialog(
@@ -2510,14 +2620,14 @@ private fun FullScreenSmartCalculatorDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (evalResult != null) {
+                            if (evalResult != null || pendingStepsCount > 0) {
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = Color(0xFFEDE7F6),
                                     modifier = Modifier.clickable { onSaveHistory() }
                                 ) {
                                     Text(
-                                        text = "💾 Save",
+                                        text = if (pendingStepsCount > 0) "💾 Save ($pendingStepsCount)" else "💾 Save",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF6A1B9A),
@@ -2557,10 +2667,15 @@ private fun FullScreenSmartCalculatorDialog(
                 ) {
                     memoryStrip.forEach { key ->
                         val isMemoryOp = key.startsWith("M")
+                        val isBackspace = key == "⌫"
                         val enabled = if (key in listOf("M+", "M-")) evalResult != null else true
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isMemoryOp) Color(0xFFE0F2FE) else Color(0xFFF3E5F5),
+                            color = when {
+                                isBackspace -> Color(0xFFFFEBEE)
+                                isMemoryOp -> Color(0xFFE0F2FE)
+                                else -> Color(0xFFF3E5F5)
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(42.dp)
@@ -2570,16 +2685,22 @@ private fun FullScreenSmartCalculatorDialog(
                                         "M-" -> onMemorySubtract()
                                         "MR" -> onMemoryRecall()
                                         "MC" -> onMemoryClear()
-                                        else -> onInputChange("$mathInput$key")
+                                        "⌫" -> onBackspace()
+                                        else -> onKeyInput(key)
                                     }
                                 }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = key,
-                                    fontSize = 14.sp,
+                                    fontSize = if (isBackspace) 18.sp else 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (!enabled) Color(0xFF94A3B8) else if (isMemoryOp) Color(0xFF0369A1) else Color(0xFF7B1FA2)
+                                    color = when {
+                                        !enabled -> Color(0xFF94A3B8)
+                                        isBackspace -> Color(0xFFD32F2F)
+                                        isMemoryOp -> Color(0xFF0369A1)
+                                        else -> Color(0xFF7B1FA2)
+                                    }
                                 )
                             }
                         }
@@ -2602,26 +2723,26 @@ private fun FullScreenSmartCalculatorDialog(
                         ) {
                             row.forEach { key ->
                                 val isClear = key == "C"
-                                val isBackspace = key == "⌫"
+                                val isEquals = key == "="
                                 val isOperator = key in listOf("÷", "×", "-", "+", "%")
                                 val isFunc = key in listOf("x²", "√")
 
                                 val btnBg = when {
                                     isClear -> Color(0xFFD32F2F)
-                                    isBackspace -> Color(0xFFFFEBEE)
+                                    isEquals -> if (evalResult != null) Color(0xFF2E7D32) else Color(0xFF90A4AE)
                                     isOperator -> Color(0xFFE3F2FD)
                                     isFunc -> Color(0xFFF3E5F5)
                                     else -> Color.White
                                 }
                                 val btnTextColor = when {
-                                    isClear -> Color.White
-                                    isBackspace -> Color(0xFFD32F2F)
+                                    isClear || isEquals -> Color.White
                                     isOperator -> Color(0xFF1565C0)
                                     isFunc -> Color(0xFF7B1FA2)
                                     else -> Color(0xFF002B49)
                                 }
                                 val fontSize = when {
-                                    isOperator || isClear || isBackspace -> 25.sp
+                                    isEquals -> 30.sp
+                                    isOperator || isClear -> 25.sp
                                     isFunc -> 22.sp
                                     else -> 26.sp
                                 }
@@ -2633,15 +2754,13 @@ private fun FullScreenSmartCalculatorDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxSize()
-                                        .clickable {
+                                        .clickable(enabled = if (isEquals) evalResult != null else true) {
                                             when (key) {
-                                                "C" -> onInputChange("")
-                                                "⌫" -> if (mathInput.isNotEmpty()) onInputChange(mathInput.dropLast(1))
-                                                "÷" -> onInputChange("$mathInput/")
-                                                "×" -> onInputChange("$mathInput*")
-                                                "x²" -> onInputChange(applySquareKey(mathInput))
-                                                "√" -> onInputChange(applySqrtKey(mathInput))
-                                                else -> onInputChange("$mathInput$key")
+                                                "C" -> onClear()
+                                                "=" -> onEquals()
+                                                "÷" -> onKeyInput("/")
+                                                "×" -> onKeyInput("*")
+                                                else -> onKeyInput(key)
                                             }
                                         }
                                 ) {

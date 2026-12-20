@@ -59,29 +59,29 @@
         <!-- Other activities -->
         <activity
             android:name="com.kushal.mealapp.MainActivity"
-            android:exported="true" />
+            android:exported="false" />
 
 
         <activity
             android:name="com.kushal.mealapp.NameActivityAPI"
-            android:exported="true" />
+            android:exported="false" />
 
         <activity
             android:name="com.kushal.mealapp.Details"
-            android:exported="true" />
+            android:exported="false" />
 
 
 
         <activity
             android:name="com.kushal.mealapp.DashboardActivity"
-            android:exported="true" />
+            android:exported="false" />
 
         <activity
         android:name="users.UserDetailsActivity" />
 
         <activity
             android:name="com.kushal.mealapp.TotalSummary"
-            android:exported="true" />
+            android:exported="false" />
 
 
         <activity

@@ -102,7 +102,6 @@ private enum class SummaryDateTab(val label: String) {
 // --- Constants for Dropdown Menu ---
 private const val ALL_OPTION = "All"
 //SummyTable
-@RequiresApi(Build.VERSION_CODES.O)
 @SuppressLint("DefaultLocale")
 @Composable
 fun SummaryTable(
@@ -234,9 +233,9 @@ fun SummaryTable(
         }
     }
 
-    // --- Computed Total Amount for Filtered Rows ---
+    // --- Computed Net Total Amount for Filtered Rows (Receipts/Transfer In - Expenses/Transfer Out) ---
     val totalFilteredAmount = remember(filteredMeals) {
-        filteredMeals.sumOf { it.price }
+        filteredMeals.sumOf { signedTransactionAmount(it) }
     }
 
     // Dialog states for Edit / Delete actions on long press
@@ -557,6 +556,17 @@ private fun TableHeaderRow() {
     }
 }
 
+private fun isInflowTransaction(meal: Meal1): Boolean {
+    return meal.item.startsWith("Receipt", ignoreCase = true) ||
+        meal.item.equals("Deposit", ignoreCase = true) ||
+        meal.item.equals("Transfer In", ignoreCase = true)
+}
+
+private fun signedTransactionAmount(meal: Meal1): Double {
+    val magnitude = abs(meal.price)
+    return if (isInflowTransaction(meal) && meal.price >= 0) magnitude else -magnitude
+}
+
 @Composable
 private fun MealRow(
     index: Int,
@@ -564,7 +574,14 @@ private fun MealRow(
     onLongClick: (Meal1) -> Unit
 ) {
     val formattedDate = formatDate(meal.date)
-    val formattedPrice = formatCurrency(meal.price)
+    val signedAmount = signedTransactionAmount(meal)
+    val isInflow = signedAmount >= 0
+    val formattedPrice = if (isInflow) {
+        formatCurrency(signedAmount)
+    } else {
+        "-${formatCurrency(abs(signedAmount))}"
+    }
+    val amountColor = if (isInflow) Color(0xFF2E7D32) else Color(0xFFD32F2F)
 
     Row(
         modifier = Modifier
@@ -586,32 +603,41 @@ private fun MealRow(
         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
             Text(meal.item, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color(0xFF6A1B9A))
             Text(meal.expenditure, fontSize = 12.sp, color = Color.Gray)
-            Text(formattedPrice, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF004D40))
+            Text(formattedPrice, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = amountColor)
         }
     }
 }
 
 @Composable
 private fun TableTotalRow(totalFilteredAmount: Double) {
+    val isPositive = totalFilteredAmount >= 0
+    val bgColor = if (isPositive) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)
+    val amountColor = if (isPositive) Color(0xFF2E7D32) else Color(0xFFD32F2F)
+    val formattedTotal = if (isPositive) {
+        formatCurrency(totalFilteredAmount)
+    } else {
+        "-${formatCurrency(abs(totalFilteredAmount))}"
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFFE8F5E9)) // Soft green accent for total summary
+            .background(bgColor)
             .padding(vertical = 10.dp, horizontal = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Total Amount:",
+            text = "Net Total Amount:",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = Color.Black
         )
         Text(
-            text = formatCurrency(totalFilteredAmount),
+            text = formattedTotal,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF004D40)
+            color = amountColor
         )
     }
 }
@@ -890,8 +916,6 @@ fun MultiSelectDropdownFilter(
         }
     }
 }
-
-@RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun DateDialog(
     dialogState: MaterialDialogState,

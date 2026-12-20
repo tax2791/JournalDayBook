@@ -323,7 +323,6 @@ private fun loginUser(
                         token = loginResponse.token,
                         responseUsername = loginResponse.username,
                         inputUsername = usernameInput,
-                        password = passwordInput,
                         sessionId1 = loginResponse.sessionId1
                     )
                     if (saved) {
@@ -360,7 +359,6 @@ private fun saveLoginDetails(
     token: String?,
     responseUsername: String?,
     inputUsername: String,
-    password: String,
     sessionId1: String?
 ): Boolean {
     val effectiveToken = when {
@@ -380,15 +378,16 @@ private fun saveLoginDetails(
         val success = sharedPreferences.edit().apply {
             putString("sessionId", effectiveToken)
             putString("username", effectiveUsername)
-            putString("password", password)
+            // Never store plaintext passwords in SharedPreferences; remove any legacy entry
+            remove("password")
             putString("sessionId1", if (!sessionId1.isNullOrBlank()) sessionId1.trim() else effectiveToken)
             putBoolean("isLoggedIn", true)
         }.commit() // ✅ MUST use commit() for synchronous write before redirecting!
 
-        Log.d("LoginCompose", "Login details saved ($success) in SharedPreferences. Token: $effectiveToken, User: $effectiveUsername")
+        Log.d("LoginCompose", "Login session saved ($success)")
         return success
     } else {
-        Log.e("LoginCompose", "Token or username is null; effectiveToken=$effectiveToken, effectiveUsername=$effectiveUsername")
+        Log.e("LoginCompose", "Login failed: missing session token or username")
         return false
     }
 }

@@ -386,10 +386,12 @@ fun MyAccountScreen(
                     modifier = Modifier.padding(vertical = 4.dp),
                     color = Color(0xFFE2E8F0)
                 )
+                val hasUnlimitedBackup = DriveBackupManager.hasUnlimitedBackup(context)
                 AccountDetailRow(
                     "Drive Backup Plan",
                     when {
                         isProUser -> "Unlimited (PRO Active)"
+                        hasUnlimitedBackup -> "Unlimited (Promo — Ad-Supported)"
                         expenseMonthsCount >= 3 -> "PRO Required ($expenseMonthsCount mo recorded)"
                         else -> "Free Trial ($expenseMonthsCount/3 mo of My Expenses)"
                     }
