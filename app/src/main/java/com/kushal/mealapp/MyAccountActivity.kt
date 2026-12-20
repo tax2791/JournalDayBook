@@ -332,7 +332,7 @@ fun MyAccountScreen(
                 )
                 AccountDetailRow(
                     "Subscription Plan",
-                    if (isProUser) "Journal DayBook PRO" else "Free Plan"
+                    GoogleUserProfileStore.getProPlanLabel(context)
                 )
             }
 

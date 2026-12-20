@@ -170,6 +170,8 @@ class HomeActivity : ComponentActivity() {
         refreshAccessState()
         if (AppAccessManager.isGoogleSignedIn(this)) {
             GoogleUserProfileStore.ensureLinkedAndSaved(this)
+        } else {
+            GoogleUserProfileStore.clearLocalPro(this)
         }
 
         MobileAds.initialize(this) {

@@ -36,19 +36,66 @@ object GoogleUserProfileStore {
         "unknown"
     }
 
+    private const val KEY_PRO_PLAN = "proPlan"
+    private const val KEY_PRO_PRODUCT_ID = "proProductId"
+    private const val KEY_PRO_PRODUCT_TYPE = "proProductType"
+
     private fun isLocalPro(context: Context): Boolean {
         return context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
             .getBoolean("isProVersion", false)
     }
 
-    private fun setLocalPro(context: Context, isPro: Boolean) {
+    private fun mapProductIdToPlan(productId: String?): String = when {
+        productId.isNullOrBlank() -> "pro"
+        productId.contains("lifetime", ignoreCase = true) -> "lifetime"
+        productId.contains("yearly", ignoreCase = true) || productId.contains("annual", ignoreCase = true) -> "yearly"
+        productId.contains("monthly", ignoreCase = true) -> "monthly"
+        else -> productId
+    }
+
+    /** Human-readable label for the current account's PRO purchase type. */
+    fun getProPlanLabel(context: Context): String {
+        val prefs = context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("isProVersion", false)) return "Free Plan"
+        return when (prefs.getString(KEY_PRO_PLAN, null)?.lowercase()) {
+            "monthly" -> "Monthly Pro (Subscription)"
+            "yearly" -> "Yearly Pro (Subscription)"
+            "lifetime" -> "Lifetime Pro (One-Time)"
+            else -> "Journal DayBook PRO"
+        }
+    }
+
+    private fun setLocalPro(
+        context: Context,
+        isPro: Boolean,
+        proPlan: String? = null,
+        productId: String? = null,
+        productType: String? = null
+    ) {
         context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
             .edit()
-            .putBoolean("isProVersion", isPro)
+            .apply {
+                putBoolean("isProVersion", isPro)
+                if (isPro) {
+                    if (!proPlan.isNullOrBlank()) putString(KEY_PRO_PLAN, proPlan)
+                    if (!productId.isNullOrBlank()) putString(KEY_PRO_PRODUCT_ID, productId)
+                    if (!productType.isNullOrBlank()) putString(KEY_PRO_PRODUCT_TYPE, productType)
+                } else {
+                    remove(KEY_PRO_PLAN)
+                    remove(KEY_PRO_PRODUCT_ID)
+                    remove(KEY_PRO_PRODUCT_TYPE)
+                }
+            }
             .apply()
     }
 
-    /** Saves basic details for the currently authenticated Firebase Google user and syncs PRO status. */
+    /** Clears cached local PRO status and sync timestamps (call on sign-out, delete, or logged-out state). */
+    fun clearLocalPro(context: Context) {
+        setLocalPro(context, false)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+    /** Saves basic details for the authenticated Google user and syncs PRO strictly from Firestore. */
     fun saveBasicProfile(
         context: Context,
         account: GoogleSignInAccount? = null,
@@ -56,7 +103,8 @@ object GoogleUserProfileStore {
     ) {
         val user = FirebaseAuth.getInstance().currentUser ?: run {
             Log.w(TAG, "Skipped profile save: FirebaseAuth currentUser is null")
-            onProResolved?.invoke(isLocalPro(context))
+            clearLocalPro(context)
+            onProResolved?.invoke(false)
             return
         }
         val uid = user.uid
@@ -66,7 +114,6 @@ object GoogleUserProfileStore {
         val name = account?.displayName?.takeIf { it.isNotBlank() }
             ?: user.displayName?.takeIf { it.isNotBlank() }
             ?: ""
-        val localPro = isLocalPro(context)
 
         val data = hashMapOf<String, Any>(
             "uid" to uid,
@@ -78,21 +125,27 @@ object GoogleUserProfileStore {
 
         val docRef = FirebaseFirestore.getInstance().collection(USERS_COLLECTION).document(uid)
         docRef.get().addOnCompleteListener { getTask ->
-            val snapshot = if (getTask.isSuccessful) getTask.result else null
-            val cloudPro = snapshot?.getBoolean("isPro") == true
-            val resolvedPro = cloudPro || localPro
+            if (getTask.isSuccessful && getTask.result != null) {
+                val snapshot = getTask.result
+                val cloudPro = snapshot.getBoolean("isPro") == true
+                if (!snapshot.exists()) {
+                    data["createdAt"] = FieldValue.serverTimestamp()
+                    data["isPro"] = false
+                }
+                // Cloud Firestore is the single source of truth — never trust stale local PRO
+                setLocalPro(
+                    context = context,
+                    isPro = cloudPro,
+                    proPlan = snapshot.getString("proPlan"),
+                    productId = snapshot.getString("proProductId"),
+                    productType = snapshot.getString("proProductType")
+                )
+                onProResolved?.invoke(cloudPro)
+            } else {
+                // Offline / transient read failure: keep currently cached state for this signed-in user
+                onProResolved?.invoke(isLocalPro(context))
+            }
 
-            if (snapshot != null && !snapshot.exists()) {
-                data["createdAt"] = FieldValue.serverTimestamp()
-            }
-            if (cloudPro && !localPro) {
-                setLocalPro(context, true)
-                Log.d(TAG, "Restored PRO status from cloud for $uid")
-            }
-            if (resolvedPro && !cloudPro) {
-                data["isPro"] = true
-                data["proUpdatedAt"] = FieldValue.serverTimestamp()
-            }
             docRef.set(data, SetOptions.merge())
                 .addOnSuccessListener {
                     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -103,16 +156,31 @@ object GoogleUserProfileStore {
                 .addOnFailureListener { e ->
                     Log.w(TAG, "Failed to save users/$uid", e)
                 }
-            onProResolved?.invoke(resolvedPro)
         }
     }
 
-    /** Marks the currently signed-in Google user as PRO in Firestore so it follows them across phones. */
-    fun markProActive(context: Context) {
+    /** Marks the currently signed-in Google user as PRO in Firestore with Play Store purchase details. */
+    fun markProActive(
+        context: Context,
+        productId: String? = null,
+        productType: String? = null,
+        orderId: String? = null,
+        purchaseTimeMs: Long? = null,
+        autoRenewing: Boolean? = null
+    ): Boolean {
         val user = FirebaseAuth.getInstance().currentUser ?: run {
-            Log.w(TAG, "markProActive skipped: FirebaseAuth currentUser is null")
-            return
+            Log.w(TAG, "markProActive rejected: user is not signed in with Google/Firebase")
+            clearLocalPro(context)
+            return false
         }
+        val plan = mapProductIdToPlan(productId)
+        setLocalPro(
+            context = context,
+            isPro = true,
+            proPlan = plan,
+            productId = productId,
+            productType = productType
+        )
         val uid = user.uid
         val localAccount = GoogleSignIn.getLastSignedInAccount(context)
         val data = hashMapOf<String, Any>(
@@ -121,9 +189,16 @@ object GoogleUserProfileStore {
             "name" to (localAccount?.displayName ?: user.displayName ?: ""),
             "appVersion" to getAppVersion(context),
             "isPro" to true,
+            "proPlan" to plan,
             "proUpdatedAt" to FieldValue.serverTimestamp(),
             "lastSignInAt" to FieldValue.serverTimestamp()
         )
+        if (!productId.isNullOrBlank()) data["proProductId"] = productId
+        if (!productType.isNullOrBlank()) data["proProductType"] = productType
+        if (!orderId.isNullOrBlank()) data["proOrderId"] = orderId
+        if (purchaseTimeMs != null && purchaseTimeMs > 0L) data["proPurchaseTime"] = purchaseTimeMs
+        if (autoRenewing != null) data["proAutoRenewing"] = autoRenewing
+
         FirebaseFirestore.getInstance()
             .collection(USERS_COLLECTION)
             .document(uid)
@@ -131,15 +206,17 @@ object GoogleUserProfileStore {
             .addOnFailureListener { e ->
                 Log.w(TAG, "Failed to save isPro=true for users/$uid", e)
             }
+        return true
     }
 
-    /** Checks Firestore for email-linked PRO status and updates local SessionPrefs if active. */
+    /** Checks Firestore for account-linked PRO status and updates local SessionPrefs strictly from cloud. */
     fun fetchProStatusFromCloud(
         context: Context,
         onResult: (Boolean) -> Unit
     ) {
         val user = FirebaseAuth.getInstance().currentUser ?: run {
-            onResult(isLocalPro(context))
+            clearLocalPro(context)
+            onResult(false)
             return
         }
         FirebaseFirestore.getInstance()
@@ -148,12 +225,14 @@ object GoogleUserProfileStore {
             .get()
             .addOnSuccessListener { snapshot ->
                 val cloudPro = snapshot.getBoolean("isPro") == true
-                if (cloudPro) {
-                    setLocalPro(context, true)
-                    onResult(true)
-                } else {
-                    onResult(isLocalPro(context))
-                }
+                setLocalPro(
+                    context = context,
+                    isPro = cloudPro,
+                    proPlan = snapshot.getString("proPlan"),
+                    productId = snapshot.getString("proProductId"),
+                    productType = snapshot.getString("proProductType")
+                )
+                onResult(cloudPro)
             }
             .addOnFailureListener { e ->
                 Log.w(TAG, "Failed to fetch PRO status from cloud", e)
@@ -162,8 +241,8 @@ object GoogleUserProfileStore {
     }
 
     /**
-     * On app open, links existing locally signed-in Google users to Firebase Auth if missing
-     * and ensures their basic `users/{uid}` document exists (throttled to once every 24h).
+     * On app open, clears local PRO if signed out, or links existing locally signed-in Google users
+     * to Firebase Auth and syncs their `users/{uid}` profile and `isPro` status strictly from Firestore.
      */
     fun ensureLinkedAndSaved(context: Context) {
         val appContext = context.applicationContext
@@ -177,11 +256,17 @@ object GoogleUserProfileStore {
             val lastMs = prefs.getLong(KEY_LAST_SYNC_MS, 0L)
             if (currentUser.uid != lastUid || (System.currentTimeMillis() - lastMs) >= SYNC_INTERVAL_MS) {
                 saveBasicProfile(appContext, localAccount)
+            } else {
+                // Keep local PRO strictly matched to cloud account status
+                fetchProStatusFromCloud(appContext) {}
             }
             return
         }
 
-        if (localAccount == null) return
+        if (localAccount == null) {
+            clearLocalPro(appContext)
+            return
+        }
 
         try {
             val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
@@ -193,10 +278,14 @@ object GoogleUserProfileStore {
                 .addOnCompleteListener { silentTask ->
                     if (!silentTask.isSuccessful) {
                         Log.w(TAG, "silentSignIn failed; verify SHA-1 in Firebase Console", silentTask.exception)
+                        clearLocalPro(appContext)
                         return@addOnCompleteListener
                     }
                     val account = silentTask.result ?: localAccount
-                    val idToken = account.idToken ?: return@addOnCompleteListener
+                    val idToken = account.idToken ?: run {
+                        clearLocalPro(appContext)
+                        return@addOnCompleteListener
+                    }
                     val credential = GoogleAuthProvider.getCredential(idToken, null)
                     firebaseAuth.signInWithCredential(credential)
                         .addOnCompleteListener { authTask ->
@@ -218,7 +307,7 @@ object GoogleUserProfileStore {
         uid: String,
         onComplete: () -> Unit
     ) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        clearLocalPro(context)
         FirebaseFirestore.getInstance()
             .collection(USERS_COLLECTION)
             .document(uid)

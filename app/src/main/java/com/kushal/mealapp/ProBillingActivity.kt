@@ -95,13 +95,48 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
     private val isBillingConnected = mutableStateOf(false)
     private val playConsoleProducts = mutableStateOf<Map<String, ProductDetails>>(emptyMap())
     private val isProUserState = mutableStateOf(false)
+    private var verifiedByPlayThisSession = false
     private var pendingTransaction: PendingTransaction? = null
+
+    private fun isSignedInForPro(): Boolean =
+        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser != null
+
+    private fun requireGoogleLoginForPro(): Boolean {
+        if (isSignedInForPro()) return true
+        Toast.makeText(
+            this,
+            "Please sign in with Google first to activate PRO on your email account.",
+            Toast.LENGTH_LONG
+        ).show()
+        startActivity(Intent(this, GoogleSignInActivity::class.java))
+        return false
+    }
+
+    private fun refreshProStateFromAccount() {
+        if (!isSignedInForPro()) {
+            GoogleUserProfileStore.clearLocalPro(this)
+            isProUserState.value = false
+            return
+        }
+        if (verifiedByPlayThisSession) {
+            isProUserState.value = true
+            return
+        }
+        isProUserState.value = getSharedPreferences("SessionPrefs", MODE_PRIVATE)
+            .getBoolean("isProVersion", false)
+        GoogleUserProfileStore.fetchProStatusFromCloud(this) { isCloudPro ->
+            runOnUiThread {
+                if (!verifiedByPlayThisSession) {
+                    isProUserState.value = isCloudPro
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        isProUserState.value = getSharedPreferences("SessionPrefs", MODE_PRIVATE)
-            .getBoolean("isProVersion", false)
+        refreshProStateFromAccount()
 
         val name = intent.getStringExtra("name") ?: ""
         val item = intent.getStringExtra("item") ?: ""
@@ -116,17 +151,6 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
             pendingTransaction = PendingTransaction(name, item, meal, expenditure, price, date, depositTo)
         }
 
-        // Sync PRO status from Google account (Firestore) if signed in
-        if (!isProUserState.value) {
-            GoogleUserProfileStore.fetchProStatusFromCloud(this) { isCloudPro ->
-                if (isCloudPro) {
-                    runOnUiThread { isProUserState.value = true }
-                }
-            }
-        } else {
-            GoogleUserProfileStore.markProActive(this)
-        }
-
         // Initialize Official Google Play Billing Client
         setupPlayBilling()
 
@@ -139,7 +163,9 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
                     playConsoleProducts = playConsoleProducts.value,
                     isProUser = isProUserState.value,
                     onSubscribeClick = { plan ->
-                        launchPlayStoreBilling(plan)
+                        if (requireGoogleLoginForPro()) {
+                            launchPlayStoreBilling(plan)
+                        }
                     },
                     onRestorePurchases = {
                         restorePlayStorePurchases()
@@ -151,6 +177,14 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
                     }
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshProStateFromAccount()
+        if (::billingClient.isInitialized && billingClient.isReady) {
+            queryActivePurchases()
         }
     }
 
@@ -187,74 +221,89 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
     }
 
     private fun queryProductDetailsFromPlayConsole() {
-        val candidateProductIds = listOf(
-            "pro_monthly", "jdb-pro-monthly-01", "jdb-pro-monthly", "pro_99", "sku_99", "monthly_99", "pack_99", "pro_monthly_99", "monthly",
-            "pro_yearly", "jdb-pro-yearly-01", "jdb-pro-yearly-12", "jdb-pro-yearly", "pro_499", "sku_499", "yearly_499", "pack_499", "pro_yearly_499", "yearly",
-            "pro_lifetime", "lifetime-pro", "jdb-pro-lifetime-01", "pro_lifetime_purchase", "jdb-pro-lifetime", "pro_999", "sku_999", "pack_999", "lifetime"
-        ).distinct()
+        val subsProductIds = listOf("pro_monthly", "pro_yearly")
+        val inAppProductIds = listOf("pro_lifetime")
 
-        candidateProductIds.forEach { productId ->
-            // Query as Subscription
-            val subParam = QueryProductDetailsParams.newBuilder()
-                .setProductList(
-                    listOf(
-                        QueryProductDetailsParams.Product.newBuilder()
-                            .setProductId(productId)
-                            .setProductType(BillingClient.ProductType.SUBS)
-                            .build()
-                    )
-                )
-                .build()
+        val subParams = QueryProductDetailsParams.newBuilder()
+            .setProductList(
+                subsProductIds.map { id ->
+                    QueryProductDetailsParams.Product.newBuilder()
+                        .setProductId(id)
+                        .setProductType(BillingClient.ProductType.SUBS)
+                        .build()
+                }
+            )
+            .build()
 
-            billingClient.queryProductDetailsAsync(subParam) { billingResult, productDetailsResult ->
-                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    val list = productDetailsResult.productDetailsList
-                    if (!list.isNullOrEmpty()) {
-                        Log.d("PlayBilling", "Found SUBS product on Play Console: $productId")
-                        val updatedMap = playConsoleProducts.value.toMutableMap()
-                        list.forEach { updatedMap[it.productId] = it }
-                        playConsoleProducts.value = updatedMap
-                    }
+        billingClient.queryProductDetailsAsync(subParams) { billingResult, productDetailsResult ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                val list = productDetailsResult.productDetailsList
+                if (!list.isNullOrEmpty()) {
+                    Log.d("PlayBilling", "Found SUBS products: ${list.joinToString { it.productId }}")
+                    val updatedMap = playConsoleProducts.value.toMutableMap()
+                    list.forEach { updatedMap[it.productId] = it }
+                    playConsoleProducts.value = updatedMap
                 }
             }
+        }
 
-            // Query as In-App Product
-            val inAppParam = QueryProductDetailsParams.newBuilder()
-                .setProductList(
-                    listOf(
-                        QueryProductDetailsParams.Product.newBuilder()
-                            .setProductId(productId)
-                            .setProductType(BillingClient.ProductType.INAPP)
-                            .build()
-                    )
-                )
-                .build()
+        val inAppParams = QueryProductDetailsParams.newBuilder()
+            .setProductList(
+                inAppProductIds.map { id ->
+                    QueryProductDetailsParams.Product.newBuilder()
+                        .setProductId(id)
+                        .setProductType(BillingClient.ProductType.INAPP)
+                        .build()
+                }
+            )
+            .build()
 
-            billingClient.queryProductDetailsAsync(inAppParam) { billingResult, productDetailsResult ->
-                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    val list = productDetailsResult.productDetailsList
-                    if (!list.isNullOrEmpty()) {
-                        Log.d("PlayBilling", "Found INAPP product on Play Console: $productId")
-                        val updatedMap = playConsoleProducts.value.toMutableMap()
-                        list.forEach { updatedMap[it.productId] = it }
-                        playConsoleProducts.value = updatedMap
-                    }
+        billingClient.queryProductDetailsAsync(inAppParams) { billingResult, productDetailsResult ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                val list = productDetailsResult.productDetailsList
+                if (!list.isNullOrEmpty()) {
+                    Log.d("PlayBilling", "Found INAPP products: ${list.joinToString { it.productId }}")
+                    val updatedMap = playConsoleProducts.value.toMutableMap()
+                    list.forEach { updatedMap[it.productId] = it }
+                    playConsoleProducts.value = updatedMap
                 }
             }
         }
     }
 
-    private fun queryActivePurchases() {
+    private fun queryActivePurchases(onFinished: ((foundPurchased: Boolean) -> Unit)? = null) {
+        var remaining = 2
+        var foundPurchased = false
+
+        fun finishOne() {
+            remaining--
+            if (remaining <= 0) {
+                onFinished?.invoke(foundPurchased)
+            }
+        }
+
         val subParams = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
 
         billingClient.queryPurchasesAsync(subParams) { billingResult, purchases ->
+            Log.d(
+                "PlayBilling",
+                "SUBS queryPurchases code=${billingResult.responseCode} count=${purchases.size} msg=${billingResult.debugMessage}"
+            )
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 for (purchase in purchases) {
-                    handlePurchase(purchase)
+                    Log.d(
+                        "PlayBilling",
+                        "SUBS purchase products=${purchase.products} state=${purchase.purchaseState} ack=${purchase.isAcknowledged} orderId=${purchase.orderId}"
+                    )
+                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                        foundPurchased = true
+                    }
+                    handlePurchase(purchase, BillingClient.ProductType.SUBS)
                 }
             }
+            finishOne()
         }
 
         val inAppParams = QueryPurchasesParams.newBuilder()
@@ -262,11 +311,23 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
             .build()
 
         billingClient.queryPurchasesAsync(inAppParams) { billingResult, purchases ->
+            Log.d(
+                "PlayBilling",
+                "INAPP queryPurchases code=${billingResult.responseCode} count=${purchases.size} msg=${billingResult.debugMessage}"
+            )
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 for (purchase in purchases) {
-                    handlePurchase(purchase)
+                    Log.d(
+                        "PlayBilling",
+                        "INAPP purchase products=${purchase.products} state=${purchase.purchaseState} ack=${purchase.isAcknowledged} orderId=${purchase.orderId}"
+                    )
+                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                        foundPurchased = true
+                    }
+                    handlePurchase(purchase, BillingClient.ProductType.INAPP)
                 }
             }
+            finishOne()
         }
     }
 
@@ -367,53 +428,123 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
         }
     }
 
-    private fun handlePurchase(purchase: Purchase) {
-        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-            if (!purchase.isAcknowledged) {
-                val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
-                    .setPurchaseToken(purchase.purchaseToken)
-                    .build()
+    private fun handlePurchase(purchase: Purchase, productTypeHint: String? = null) {
+        when (purchase.purchaseState) {
+            Purchase.PurchaseState.PURCHASED -> {
+                if (!purchase.isAcknowledged) {
+                    val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
+                        .setPurchaseToken(purchase.purchaseToken)
+                        .build()
 
-                billingClient.acknowledgePurchase(acknowledgePurchaseParams) { billingResult ->
-                    if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        Log.d("PlayBilling", "Purchase acknowledged with Google Play!")
-                        activateProInSession()
+                    billingClient.acknowledgePurchase(acknowledgePurchaseParams) { billingResult ->
+                        if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                            Log.d("PlayBilling", "Purchase acknowledged with Google Play!")
+                            activateProInSession(purchase, productTypeHint)
+                        } else {
+                            Log.e("PlayBilling", "Acknowledge failed: ${billingResult.responseCode} ${billingResult.debugMessage}")
+                        }
                     }
+                } else {
+                    activateProInSession(purchase, productTypeHint)
                 }
-            } else {
-                activateProInSession()
+            }
+            Purchase.PurchaseState.PENDING -> {
+                runOnUiThread {
+                    Toast.makeText(this, "Purchase is pending confirmation from Google Play.", Toast.LENGTH_LONG).show()
+                }
+            }
+            else -> {
+                Log.d("PlayBilling", "Purchase ignored with state=${purchase.purchaseState}")
             }
         }
     }
 
     private fun restorePlayStorePurchases() {
-        // 1. Check Google account PRO status from Cloud Firestore (email-specific across phones)
-        GoogleUserProfileStore.fetchProStatusFromCloud(this) { isCloudPro ->
-            if (isCloudPro) {
+        if (!requireGoogleLoginForPro()) return
+
+        var cloudFound = false
+        var playCheckDone = false
+        var cloudCheckDone = false
+
+        fun notifyIfNoneFound() {
+            if (playCheckDone && cloudCheckDone && !cloudFound && !verifiedByPlayThisSession) {
                 runOnUiThread {
-                    isProUserState.value = true
-                    Toast.makeText(this, "PRO Membership restored for your Google account! 🌟", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        this,
+                        "No active PRO purchase found on Play Store or your Google account.",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
 
+        // 1. Check Google account PRO status from Cloud Firestore (email-specific across phones)
+        GoogleUserProfileStore.fetchProStatusFromCloud(this) { isCloudPro ->
+            cloudFound = isCloudPro
+            cloudCheckDone = true
+            runOnUiThread {
+                if (isCloudPro || verifiedByPlayThisSession) {
+                    isProUserState.value = true
+                    if (isCloudPro) {
+                        Toast.makeText(this, "PRO Membership restored for your Google account! 🌟", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    isProUserState.value = false
+                }
+            }
+            notifyIfNoneFound()
+        }
+
         // 2. Also query active purchases from Google Play Store
         if (!billingClient.isReady) {
+            playCheckDone = true
             startBillingConnection()
-            Toast.makeText(this, "Checking Google Play & account purchases...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Connecting to Google Play to check purchases...", Toast.LENGTH_SHORT).show()
             return
         }
 
-        queryActivePurchases()
-        Toast.makeText(this, "Checking Google Play & account purchases...", Toast.LENGTH_SHORT).show()
+        queryActivePurchases { foundPurchased ->
+            playCheckDone = true
+            if (!foundPurchased) {
+                notifyIfNoneFound()
+            }
+        }
     }
 
-    private fun activateProInSession() {
-        getSharedPreferences("SessionPrefs", MODE_PRIVATE).edit().putBoolean("isProVersion", true).commit()
-        GoogleUserProfileStore.markProActive(this)
+    private fun activateProInSession(purchase: Purchase, productTypeHint: String? = null) {
+        if (!isSignedInForPro()) {
+            GoogleUserProfileStore.clearLocalPro(this)
+            runOnUiThread {
+                isProUserState.value = false
+                Toast.makeText(
+                    this,
+                    "Please sign in with Google to activate PRO on your account.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            return
+        }
+        verifiedByPlayThisSession = true
+        val productId = purchase.products.firstOrNull()
+        val inferredType = productTypeHint ?: when {
+            productId?.contains("lifetime", ignoreCase = true) == true -> BillingClient.ProductType.INAPP
+            else -> BillingClient.ProductType.SUBS
+        }
+        GoogleUserProfileStore.markProActive(
+            context = this,
+            productId = productId,
+            productType = inferredType,
+            orderId = purchase.orderId,
+            purchaseTimeMs = purchase.purchaseTime,
+            autoRenewing = purchase.isAutoRenewing
+        )
         runOnUiThread {
             isProUserState.value = true
-            Toast.makeText(this, "Google Play Purchase Verified! PRO Activated 🌟", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Google Play Purchase Verified! ${GoogleUserProfileStore.getProPlanLabel(this)} Activated 🌟",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -921,7 +1052,18 @@ fun ProBillingScreen(
                 }
 
                 TextButton(
-                    onClick = { showPromoDialog = true }
+                    onClick = {
+                        if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser == null) {
+                            Toast.makeText(
+                                context,
+                                "Please sign in with Google first to redeem a PRO code.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            context.startActivity(Intent(context, GoogleSignInActivity::class.java))
+                        } else {
+                            showPromoDialog = true
+                        }
+                    }
                 ) {
                     Text("Redeem Code 🎁", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }

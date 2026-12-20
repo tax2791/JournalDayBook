@@ -241,3 +241,12 @@ dependencies {
 
 
 }
+
+configurations.all {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "io.grpc") {
+            useVersion("1.62.2")
+            because("Align gRPC artifacts with firebase-firestore to prevent NoClassDefFoundError for io.grpc.InternalGlobalInterceptors")
+        }
+    }
+}

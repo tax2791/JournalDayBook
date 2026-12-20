@@ -65,6 +65,7 @@ class GoogleSignInActivity : ComponentActivity() {
                 .putLong("last_synced_time", 0L)
                 .putLong("last_drive_sync_time", 0L)
                 .apply()
+            GoogleUserProfileStore.clearLocalPro(context)
             googleSignInClient.revokeAccess().addOnCompleteListener {
                 firebaseAuth.signOut()
                 userState = null
@@ -222,6 +223,7 @@ class GoogleSignInActivity : ComponentActivity() {
                         launcher.launch(signInIntent)
                     },
                     signOut = {
+                        GoogleUserProfileStore.clearLocalPro(context)
                         firebaseAuth.signOut()
                         googleSignInClient.signOut().addOnCompleteListener {
                             userState = null
