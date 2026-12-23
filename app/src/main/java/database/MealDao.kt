@@ -95,6 +95,17 @@ interface MealDao {
     @Query("SELECT * FROM member WHERE id = :memberId")
     suspend fun getMemberById(memberId: Long): Member?
 
+    @Query("SELECT COUNT(*) FROM member WHERE name = :name AND type = :type AND id != :excludeId")
+    suspend fun countMembersByNameAndTypeExcluding(name: String, type: String, excludeId: Long): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM member " +
+            "WHERE name = :name AND type = 'Group Member' " +
+            "AND COALESCE(NULLIF(TRIM(accountName), ''), 'Default Group') = :groupName " +
+            "AND id != :excludeId"
+    )
+    suspend fun countGroupMembersInSameGroupExcluding(name: String, groupName: String, excludeId: Long): Int
+
     // ────────────────────────────────────────────────────────────────────────
 
     // ✅ Meal Cost Per Person = Total Meal Cost ÷ Unique Members
@@ -206,6 +217,13 @@ interface MealDao {
     @Query("SELECT * FROM group_transaction ORDER BY date DESC, id DESC")
     fun getAllGroupTransactions(): Flow<List<GroupTransaction>>
 
-    @Query("DELETE FROM group_transaction WHERE memberName = :memberName")
+    @Query("DELETE FROM group_transaction WHERE memberName = :memberName OR (transactionType = 'TRANSFER' AND category = :memberName)")
     suspend fun deleteGroupTransactionsByMemberName(memberName: String)
+
+    @Query(
+        "DELETE FROM group_transaction " +
+            "WHERE COALESCE(NULLIF(TRIM(groupName), ''), 'Default Group') = :groupName " +
+            "AND (memberName = :memberName OR (transactionType = 'TRANSFER' AND category = :memberName))"
+    )
+    suspend fun deleteGroupTransactionsByGroupAndMemberName(groupName: String, memberName: String)
 }

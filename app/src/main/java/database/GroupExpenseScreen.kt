@@ -155,7 +155,7 @@ fun GroupExpenseScreen(
             allGroupTransactions
         } else {
             allGroupTransactions.filter {
-                it.groupName.ifBlank { "Default Group" } == selectedGroup
+                it.groupName.trim().ifEmpty { "Default Group" } == selectedGroup
             }
         }
     }
@@ -200,11 +200,22 @@ fun GroupExpenseScreen(
         }
     }
 
-    val balanceRows = remember(scopedMembers, groupScopedTx, allMeals, fromDateObj, toDateObj) {
+    // Avoid mixing legacy meal1 entries if the same member name exists in multiple groups
+    val scopedLegacyMeals = remember(allMeals, groupMembers, scopedMembers) {
+        val nameGroupCounts = groupMembers
+            .groupBy { it.name }
+            .mapValues { (_, list) ->
+                list.map { it.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } ?: "Default Group" }.distinct().size
+            }
+        val scopedNames = scopedMembers.map { it.name }.toSet()
+        allMeals.filter { meal -> meal.name in scopedNames && (nameGroupCounts[meal.name] ?: 0) == 1 }
+    }
+
+    val balanceRows = remember(scopedMembers, groupScopedTx, scopedLegacyMeals, fromDateObj, toDateObj) {
         calculateGroupMemberReports(
             activeMembers = scopedMembers,
             allGroupTransactions = groupScopedTx,
-            legacyMeals = allMeals,
+            legacyMeals = scopedLegacyMeals,
             fromDateObj = fromDateObj,
             toDateObj = toDateObj
         ).map { report ->
@@ -377,7 +388,7 @@ fun GroupExpenseScreen(
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
-                            enabled = groupMembers.size >= 2
+                            enabled = scopedMembers.size >= 2
                         ) {
                             Text("⇄ Transfer", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
@@ -812,7 +823,7 @@ fun GroupExpenseScreen(
 
     if (showExpenseDialog) {
         GroupExpenseEntryDialog(
-            groupMembers = groupMembers,
+            groupMembers = scopedMembers,
             defaultGroup = if (selectedGroup == "All Groups") (groupNames.getOrElse(1) { "Default Group" }) else selectedGroup,
             onDismiss = { showExpenseDialog = false },
             onSave = { groupName, paidBy, category, description, amount, date ->
@@ -836,7 +847,7 @@ fun GroupExpenseScreen(
 
     if (showDepositDialog) {
         GroupDepositEntryDialog(
-            groupMembers = groupMembers,
+            groupMembers = scopedMembers,
             onDismiss = { showDepositDialog = false },
             onSave = { member, amount, remark, date ->
                 val gName = member.accountName?.takeIf { it.isNotBlank() } ?: "Default Group"
@@ -860,7 +871,7 @@ fun GroupExpenseScreen(
 
     if (showTransferDialog) {
         GroupTransferEntryDialog(
-            groupMembers = groupMembers,
+            groupMembers = scopedMembers,
             onDismiss = { showTransferDialog = false },
             onSave = { fromMember, toMember, amount, remark, date ->
                 val gName = fromMember.accountName?.takeIf { it.isNotBlank() }
@@ -1300,7 +1311,16 @@ private fun GroupTransferEntryDialog(
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
 
     var fromMember by remember { mutableStateOf(groupMembers.firstOrNull()) }
-    var toMember by remember { mutableStateOf(groupMembers.getOrNull(1)) }
+    var toMember by remember {
+        val initialSender = groupMembers.firstOrNull()
+        val senderGroup = initialSender?.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
+        mutableStateOf(
+            groupMembers.firstOrNull {
+                it.id != initialSender?.id &&
+                    (it.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } ?: "Default Group") == senderGroup
+            }
+        )
+    }
     var expandedFrom by remember { mutableStateOf(false) }
     var expandedTo by remember { mutableStateOf(false) }
     var amountText by remember { mutableStateOf("") }
@@ -1328,12 +1348,17 @@ private fun GroupTransferEntryDialog(
                     )
                     ExposedDropdownMenu(expanded = expandedFrom, onDismissRequest = { expandedFrom = false }) {
                         groupMembers.forEach { m ->
+                            val gLabel = m.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
                             DropdownMenuItem(
-                                text = { Text(m.name) },
+                                text = { Text("${m.name} ($gLabel)") },
                                 onClick = {
                                     fromMember = m
-                                    if (toMember?.id == m.id) {
-                                        toMember = groupMembers.firstOrNull { it.id != m.id }
+                                    val sameGroupMembers = groupMembers.filter {
+                                        (it.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } ?: "Default Group") == gLabel &&
+                                            it.id != m.id
+                                    }
+                                    if (toMember == null || sameGroupMembers.none { it.id == toMember?.id }) {
+                                        toMember = sameGroupMembers.firstOrNull()
                                     }
                                     expandedFrom = false
                                 }
@@ -1354,9 +1379,14 @@ private fun GroupTransferEntryDialog(
                             .fillMaxWidth()
                     )
                     ExposedDropdownMenu(expanded = expandedTo, onDismissRequest = { expandedTo = false }) {
-                        groupMembers.filter { it.id != fromMember?.id }.forEach { m ->
+                        val senderGroup = fromMember?.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
+                        groupMembers.filter {
+                            it.id != fromMember?.id &&
+                                (fromMember == null || (it.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } ?: "Default Group") == senderGroup)
+                        }.forEach { m ->
+                            val gLabel = m.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
                             DropdownMenuItem(
-                                text = { Text(m.name) },
+                                text = { Text("${m.name} ($gLabel)") },
                                 onClick = {
                                     toMember = m
                                     expandedTo = false
@@ -1418,9 +1448,11 @@ private fun GroupTransferEntryDialog(
                 onClick = {
                     val sender = fromMember ?: return@Button
                     val receiver = toMember ?: return@Button
+                    val senderGroup = sender.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
+                    val receiverGroup = receiver.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
                     val amt = amountText.toDoubleOrNull() ?: 0.0
-                    if (sender.id == receiver.id || amt <= 0.0) {
-                        Toast.makeText(context, "Select distinct members and valid amount", Toast.LENGTH_SHORT).show()
+                    if (sender.id == receiver.id || senderGroup != receiverGroup || amt <= 0.0) {
+                        Toast.makeText(context, "Select distinct members from the same group and valid amount", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
                     onSave(sender, receiver, amt, remark.trim(), selectedDate)

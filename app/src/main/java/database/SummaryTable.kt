@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
@@ -53,8 +54,10 @@ import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
@@ -72,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -85,8 +89,11 @@ import com.vanpra.composematerialdialogs.datetime.date.datepicker
 import com.vanpra.composematerialdialogs.rememberMaterialDialogState
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -94,10 +101,20 @@ import kotlin.math.abs
 
 private enum class SummaryDateTab(val label: String) {
     DAY("Day"),
+    WEEK("Week"),
     MONTH("Month"),
     YEAR("Year"),
     ALL("All")
 }
+
+private data class WeeklySummaryItem(
+    val weekStart: LocalDate,
+    val weekEnd: LocalDate,
+    val transactionCount: Int,
+    val totalInflow: Double,
+    val totalOutflow: Double,
+    val netTotal: Double
+)
 
 // --- Constants for Dropdown Menu ---
 private const val ALL_OPTION = "All"
@@ -114,6 +131,12 @@ fun SummaryTable(
     // --- Filter States (Default to Current Month) ---
     val currentLocalDate = remember { LocalDate.now() }
     val todayDateStr = remember(currentLocalDate) { formatDate(currentLocalDate.toDate()) }
+    val weekFromDateStr = remember(currentLocalDate) {
+        formatDate(currentLocalDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toDate())
+    }
+    val weekToDateStr = remember(currentLocalDate) {
+        formatDate(currentLocalDate.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).toDate())
+    }
     val defaultFromDateStr = remember {
         val firstDay = currentLocalDate.withDayOfMonth(1)
         formatDate(firstDay.toDate())
@@ -133,6 +156,7 @@ fun SummaryTable(
     var toDate by remember { mutableStateOf(defaultToDateStr) }
     val activeDateTab = when {
         fromDate == todayDateStr && toDate == todayDateStr -> SummaryDateTab.DAY
+        fromDate == weekFromDateStr && toDate == weekToDateStr -> SummaryDateTab.WEEK
         fromDate == defaultFromDateStr && toDate == defaultToDateStr -> SummaryDateTab.MONTH
         fromDate == yearFromDateStr && toDate == yearToDateStr -> SummaryDateTab.YEAR
         fromDate.isEmpty() && toDate.isEmpty() -> SummaryDateTab.ALL
@@ -141,6 +165,8 @@ fun SummaryTable(
     var selectedNames by remember { mutableStateOf(setOf(ALL_OPTION)) } // Multi-select Name filter
     var selectedItems by remember { mutableStateOf(setOf(ALL_OPTION)) } // Multi-select Item filter
     var selectedTypes by remember { mutableStateOf(setOf("Expenditure")) } // Multi-select Type filter (defaults to Expenditure)
+    var searchQuery by remember { mutableStateOf("") }
+    var showWeeklyReport by remember { mutableStateOf(false) }
 
     val transactionTypeOptions = remember {
         listOf("All", "Expenditure", "Receipt", "Transfer In", "Transfer Out")
@@ -149,6 +175,7 @@ fun SummaryTable(
     // Dialog states for Date Pickers
     val fromDateDialogState = rememberMaterialDialogState()
     val toDateDialogState = rememberMaterialDialogState()
+    val quickDateDialogState = rememberMaterialDialogState()
 
     // --- Derived Data for Filters (Personal Accounts only, separate from Group Members) ---
     val groupOnlyNames = remember(allMembers) {
@@ -170,7 +197,8 @@ fun SummaryTable(
     }
 
     // --- Filter Logic ---
-    val filteredMeals = remember(allMeals, groupOnlyNames, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
+    val filteredMeals = remember(allMeals, groupOnlyNames, fromDate, toDate, selectedNames, selectedItems, selectedTypes, searchQuery) {
+        val trimmedQuery = searchQuery.trim().lowercase(Locale.ROOT)
         allMeals.filter { meal ->
             if (meal.name in groupOnlyNames) return@filter false
             val mealDate = formatDate(meal.date)
@@ -219,8 +247,23 @@ fun SummaryTable(
                 }
             }
 
-            isDateInRange && isNameMatch && isItemMatch && isTypeMatch
+            val isSearchMatch = if (trimmedQuery.isEmpty()) {
+                true
+            } else {
+                meal.name.lowercase(Locale.ROOT).contains(trimmedQuery) ||
+                    meal.item.lowercase(Locale.ROOT).contains(trimmedQuery) ||
+                    meal.expenditure.lowercase(Locale.ROOT).contains(trimmedQuery) ||
+                    mealDate.lowercase(Locale.ROOT).contains(trimmedQuery) ||
+                    formatCurrency(abs(meal.price)).lowercase(Locale.ROOT).contains(trimmedQuery) ||
+                    abs(meal.price).toString().contains(trimmedQuery)
+            }
+
+            isDateInRange && isNameMatch && isItemMatch && isTypeMatch && isSearchMatch
         }.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
+    }
+
+    val weeklyReportItems = remember(filteredMeals) {
+        buildWeeklyReport(filteredMeals)
     }
 
     // List state & auto-scroll to focus on last 5 transactions by default
@@ -354,6 +397,10 @@ fun SummaryTable(
                             fromDate = todayDateStr
                             toDate = todayDateStr
                         }
+                        SummaryDateTab.WEEK -> {
+                            fromDate = weekFromDateStr
+                            toDate = weekToDateStr
+                        }
                         SummaryDateTab.MONTH -> {
                             fromDate = defaultFromDateStr
                             toDate = defaultToDateStr
@@ -377,15 +424,18 @@ fun SummaryTable(
                 selectedTypes = selectedTypes,
                 onTypesSelected = { selectedTypes = it },
                 transactionTypeOptions = transactionTypeOptions,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
                 fromDateDialogState = fromDateDialogState,
                 toDateDialogState = toDateDialogState,
+                quickDateDialogState = quickDateDialogState,
                 onResetDates = {
                     fromDate = defaultFromDateStr
                     toDate = defaultToDateStr
                 }
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Table Start
             Column(
@@ -432,15 +482,25 @@ fun SummaryTable(
                     }
                 }
 
-                // + Add Exp Button Shifted Right Above Total Amount Row
+                // Weekly Report & + Add Exp Action Row Above Total Amount Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFFFFF8E1))
                         .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Button(
+                        onClick = { showWeeklyReport = true },
+                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1565C0)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.DateRange, contentDescription = "Weekly Report", tint = Color.White, modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Weekly Report", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
                     Button(
                         onClick = {
                             var handled = false
@@ -473,6 +533,19 @@ fun SummaryTable(
             }
             // Table End
 
+            // Weekly Report Dialog
+            if (showWeeklyReport) {
+                WeeklyReportDialog(
+                    weeklyItems = weeklyReportItems,
+                    onDismiss = { showWeeklyReport = false },
+                    onSelectWeek = { weekItem ->
+                        fromDate = formatDate(weekItem.weekStart.toDate())
+                        toDate = formatDate(weekItem.weekEnd.toDate())
+                        showWeeklyReport = false
+                    }
+                )
+            }
+
             // Date Picker Dialogs
             DateDialog(fromDateDialogState, "Select From Date") { selectedDate ->
                 fromDate = formatDate(selectedDate.toDate())
@@ -480,6 +553,12 @@ fun SummaryTable(
 
             DateDialog(toDateDialogState, "Select To Date") { selectedDate ->
                 toDate = formatDate(selectedDate.toDate())
+            }
+
+            DateDialog(quickDateDialogState, "Select Date") { selectedDate ->
+                val dateStr = formatDate(selectedDate.toDate())
+                fromDate = dateStr
+                toDate = dateStr
             }
 
             // Action Options Dialog (Long Press)
@@ -657,15 +736,18 @@ private fun FilterControls(
     selectedTypes: Set<String>,
     onTypesSelected: (Set<String>) -> Unit,
     transactionTypeOptions: List<String>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     fromDateDialogState: MaterialDialogState,
     toDateDialogState: MaterialDialogState,
+    quickDateDialogState: MaterialDialogState,
     onResetDates: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Quick Date Filter Tabs: Day | Month | Year | All
+        // Quick Date Filter Tabs: Day | Week | Month | Year | All
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -751,6 +833,7 @@ private fun FilterControls(
                         onNamesSelected(setOf(ALL_OPTION))
                         onItemsSelected(setOf(ALL_OPTION))
                         onTypesSelected(setOf("Expenditure"))
+                        onSearchQueryChange("")
                     }
             ) {
                 Box(
@@ -795,6 +878,108 @@ private fun FilterControls(
                 onValuesSelected = onTypesSelected,
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        // Compact Search Box (left half) + Quick Date Calendar Picker (right half)
+        val isSingleDateSelected = fromDate.isNotEmpty() && fromDate == toDate
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFB0BEC5)),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        modifier = Modifier.size(16.dp),
+                        tint = Color(0xFF455A64)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search...",
+                                fontSize = 12.sp,
+                                color = Color(0xFF78909C),
+                                maxLines = 1
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 12.sp,
+                                color = Color(0xFF1C313A)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "Clear search",
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onSearchQueryChange("") },
+                            tint = Color(0xFF455A64)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isSingleDateSelected) Color(0xFF1565C0) else Color(0xFFE3F2FD),
+                border = BorderStroke(
+                    width = if (isSingleDateSelected) 1.dp else 0.5.dp,
+                    color = if (isSingleDateSelected) Color(0xFF0D47A1) else Color(0xFF90CAF9)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp)
+                    .clickable { quickDateDialogState.show() }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = "Pick Date",
+                        modifier = Modifier.size(16.dp),
+                        tint = if (isSingleDateSelected) Color.White else Color(0xFF0D47A1)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isSingleDateSelected) fromDate else "Pick Date",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isSingleDateSelected) Color.White else Color(0xFF0D47A1),
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -954,6 +1139,199 @@ private val dateFormatter = object : ThreadLocal<SimpleDateFormat>() {
 fun formatCurrency(value: Double): String = currencyFormatter.get()?.format(value) ?: value.toString()
 
 fun formatDate(date: Date): String = dateFormatter.get()?.format(date) ?: date.toString()
+
+private fun formatWeekRange(start: LocalDate, end: LocalDate): String {
+    val locale = Locale.getDefault()
+    val dayMonthFormatter = DateTimeFormatter.ofPattern("dd MMM", locale)
+    val dayMonthYearFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy", locale)
+    return if (start.year == end.year) {
+        "${start.format(dayMonthFormatter)} – ${end.format(dayMonthYearFormatter)}"
+    } else {
+        "${start.format(dayMonthYearFormatter)} – ${end.format(dayMonthYearFormatter)}"
+    }
+}
+
+private fun buildWeeklyReport(meals: List<Meal1>): List<WeeklySummaryItem> {
+    if (meals.isEmpty()) return emptyList()
+    val zoneId = ZoneId.systemDefault()
+    return meals
+        .groupBy { meal ->
+            val localDate = meal.date.toInstant().atZone(zoneId).toLocalDate()
+            localDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        }
+        .map { (weekStart, weekMeals) ->
+            val weekEnd = weekStart.plusDays(6)
+            var inflow = 0.0
+            var outflow = 0.0
+            weekMeals.forEach { meal ->
+                val signed = signedTransactionAmount(meal)
+                if (signed >= 0) inflow += signed else outflow += abs(signed)
+            }
+            WeeklySummaryItem(
+                weekStart = weekStart,
+                weekEnd = weekEnd,
+                transactionCount = weekMeals.size,
+                totalInflow = inflow,
+                totalOutflow = outflow,
+                netTotal = inflow - outflow
+            )
+        }
+        .sortedByDescending { it.weekStart }
+}
+
+@Composable
+private fun WeeklyReportDialog(
+    weeklyItems: List<WeeklySummaryItem>,
+    onDismiss: () -> Unit,
+    onSelectWeek: (WeeklySummaryItem) -> Unit
+) {
+    val totalInflow = remember(weeklyItems) { weeklyItems.sumOf { it.totalInflow } }
+    val totalOutflow = remember(weeklyItems) { weeklyItems.sumOf { it.totalOutflow } }
+    val totalNet = totalInflow - totalOutflow
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = "📅 Weekly Report",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = Color(0xFF0D47A1)
+                )
+                Text(
+                    text = "Tap any week to view its transactions",
+                    fontSize = 12.sp,
+                    color = Color.Gray
+                )
+            }
+        },
+        text = {
+            if (weeklyItems.isEmpty()) {
+                Text(
+                    text = "No transactions found for the current filters.",
+                    fontSize = 14.sp,
+                    color = Color.Gray,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Overall Summary Header
+                    Card(
+                        elevation = 0.dp,
+                        backgroundColor = Color(0xFFE3F2FD),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${weeklyItems.size} week${if (weeklyItems.size == 1) "" else "s"} • ${weeklyItems.sumOf { it.transactionCount }} txns",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "In: +₹${formatCurrency(totalInflow)}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF2E7D32)
+                                )
+                                Text(
+                                    text = "Out: -₹${formatCurrency(totalOutflow)}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFD32F2F)
+                                )
+                            }
+                            Text(
+                                text = "Net: ${if (totalNet >= 0) "+" else "-"}₹${formatCurrency(abs(totalNet))}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (totalNet >= 0) Color(0xFF1B5E20) else Color(0xFFC62828)
+                            )
+                        }
+                    }
+
+                    weeklyItems.forEach { week ->
+                        val isPositive = week.netTotal >= 0
+                        Card(
+                            elevation = 1.dp,
+                            backgroundColor = Color.White,
+                            border = BorderStroke(0.5.dp, Color(0xFFB0BEC5)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectWeek(week) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = formatWeekRange(week.weekStart, week.weekEnd),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF1C313A)
+                                    )
+                                    Text(
+                                        text = "${week.transactionCount} txn${if (week.transactionCount == 1) "" else "s"}",
+                                        fontSize = 11.sp,
+                                        color = Color.Gray
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "In: ₹${formatCurrency(week.totalInflow)}",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF2E7D32)
+                                    )
+                                    Text(
+                                        text = "Out: ₹${formatCurrency(week.totalOutflow)}",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFFD32F2F)
+                                    )
+                                    Text(
+                                        text = "${if (isPositive) "+" else "-"}₹${formatCurrency(abs(week.netTotal))}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPositive) Color(0xFF1B5E20) else Color(0xFFC62828)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
 
 // --- Dialogs for Long Press Options, Edit & Delete ---
 

@@ -1834,6 +1834,20 @@ fun HomeScreen(
                         )
 
                         OfflineActionCard(
+                            title = "Notes & Expense Calendar",
+                            subtitle = "View Notes & Transactions Date-Wise on Calendar",
+                            iconEmoji = "📅",
+                            badgeColor = Color(0xFF0284C7),
+                            bgColor = Color(0xFFE0F2FE),
+                            onClick = {
+                                val intent = Intent(context, database.MealActivity::class.java).apply {
+                                    putExtra("route", "calendar")
+                                }
+                                context.startActivity(intent)
+                            }
+                        )
+
+                        OfflineActionCard(
                             title = "PRO Calculator & Converter",
                             subtitle = "EMI, SIP, SI & CI, Age & Unit Tools",
                             iconEmoji = "📊",

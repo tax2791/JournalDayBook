@@ -1,8 +1,14 @@
 @file:OptIn(ExperimentalFoundationApi::class)
 package database
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,17 +27,23 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.ui.platform.LocalContext
 import com.kushal.mealapp.BannerAdView
@@ -41,6 +54,14 @@ import java.util.Locale
 import kotlin.math.abs
 
 enum class ReportViewFormat { TABLE, CARDS }
+
+private enum class MemberTxFilter(val label: String) {
+    ALL("All"),
+    RECEIPT("Receipt"),
+    TRANSFER_IN("Transfer In"),
+    TRANSFER_OUT("Transfer Out"),
+    EXPENDITURE("Expenditure")
+}
 
 data class MemberReportData(
     val member: Member,
@@ -106,11 +127,6 @@ fun calculateMemberReport(
 fun MemberReportScreen(viewModel: MealViewModel) {
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
     val allMeals by viewModel.allMeals1.observeAsState(emptyList())
-
-    // State for filtering and formatting
-    var selectedFormat by remember { mutableStateOf(ReportViewFormat.TABLE) }
-    var selectedColumns by remember { mutableStateOf(setOf("Op. Bal", "Cl. Bal")) }
-    val availableColumns = listOf("Op. Bal", "Tr. In", "Exp.", "Tr. Out", "Cl. Bal")
 
     val currentCal = remember { Calendar.getInstance() }
     var fromYear by remember { mutableIntStateOf(currentCal.get(Calendar.YEAR)) }
@@ -343,67 +359,18 @@ fun MemberReportScreen(viewModel: MealViewModel) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // View Format Selection (Table, Vertical Cards, Chart)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("View Format:", fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ReportViewFormat.entries.forEach { format ->
-                                InputChip(
-                                    selected = selectedFormat == format,
-                                    onClick = { selectedFormat = format },
-                                    label = { Text(format.name.replace("_", " ")) }
-                                )
-                            }
-                        }
-                    }
-
-                    // Column Selector (Only visible for Table View)
-                    AnimatedVisibility(visible = selectedFormat == ReportViewFormat.TABLE) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                            Text("Select Columns:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                availableColumns.forEach { col ->
-                                    FilterChip(
-                                        selected = selectedColumns.contains(col),
-                                        onClick = {
-                                            selectedColumns = if (selectedColumns.contains(col)) {
-                                                selectedColumns - col
-                                            } else {
-                                                selectedColumns + col
-                                            }
-                                        },
-                                        label = { Text(col) }
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Main Content Area with Format Switcher
+            // Card View Only (tap Receipt, Transfer In, Transfer Out, or Expenditure to filter transactions)
             Box(modifier = Modifier.weight(1f)) {
-                AnimatedContent(targetState = selectedFormat, label = "ViewFormatAnimation") { format ->
-                    when (format) {
-                        ReportViewFormat.TABLE -> TableView(reportDataList, allMeals, fromDateObj, toDateObj, selectedColumns)
-                        ReportViewFormat.CARDS -> VerticalCardView(reportDataList, allMeals, fromDateObj, toDateObj)
-                    }
-                }
+                VerticalCardView(reportDataList, allMeals, fromDateObj, toDateObj)
+                com.kushal.mealapp.GlobalCalculatorOverlay()
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             BannerAdView()
         }
     }
@@ -420,7 +387,31 @@ fun TableView(
     val horizontalScrollState = rememberScrollState()
     var expandedMemberId by remember { mutableStateOf<Long?>(null) }
 
+    // Split Receipt vs pure Transfer In cleanly for display without mutating MemberReportData
+    val receiptByMember = remember(reportDataList, allMeals, fromDateObj, toDateObj) {
+        reportDataList.associate { data ->
+            val sum = allMeals.filter {
+                it.name == data.member.name &&
+                    it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time &&
+                    (it.item.startsWith("Receipt", ignoreCase = true) || it.item == "Deposit")
+            }.sumOf { it.price }
+            data.member.id to sum
+        }
+    }
+    val pureTransferInByMember = remember(reportDataList, allMeals, fromDateObj, toDateObj) {
+        reportDataList.associate { data ->
+            val sum = allMeals.filter {
+                it.name == data.member.name &&
+                    it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time &&
+                    it.item == "Transfer In"
+            }.sumOf { it.price }
+            data.member.id to sum
+        }
+    }
+
     val totalOp = remember(reportDataList) { reportDataList.sumOf { it.openingBalance } }
+    val totalReceipt = remember(receiptByMember) { receiptByMember.values.sum() }
+    val totalPureTrIn = remember(pureTransferInByMember) { pureTransferInByMember.values.sum() }
     val totalTrIn = remember(reportDataList) { reportDataList.sumOf { it.transferIn } }
     val totalExp = remember(reportDataList) { reportDataList.sumOf { it.expenditure } }
     val totalTransfer = remember(reportDataList) { reportDataList.sumOf { it.transfer } }
@@ -428,6 +419,7 @@ fun TableView(
     val totalCl = remember(reportDataList) { reportDataList.sumOf { it.closingBalance } }
 
     val showOpBal = selectedColumns.contains("Op. Bal")
+    val showReceipt = selectedColumns.contains("Receipt")
     val showTrIn = selectedColumns.contains("Tr. In")
     val showExp = selectedColumns.contains("Exp.")
     val showTransfer = selectedColumns.contains("Transfer")
@@ -435,158 +427,204 @@ fun TableView(
     val showClBal = selectedColumns.contains("Cl. Bal")
 
     val visibleColsCount = 1 +
-            (if (showOpBal) 1 else 0) +
-            (if (showTrIn) 1 else 0) +
-            (if (showExp) 1 else 0) +
-            (if (showTransfer) 1 else 0) +
-            (if (showTrOut) 1 else 0) +
-            (if (showClBal) 1 else 0)
+        (if (showOpBal) 1 else 0) +
+        (if (showReceipt) 1 else 0) +
+        (if (showTrIn) 1 else 0) +
+        (if (showExp) 1 else 0) +
+        (if (showTransfer) 1 else 0) +
+        (if (showTrOut) 1 else 0) +
+        (if (showClBal) 1 else 0)
 
-    val nameWidth = 120.dp
-    val colWidth = 80.dp
+    val nameWidth = 136.dp
+    val colWidth = 88.dp
     val totalWidth = nameWidth + (colWidth * (visibleColsCount - 1))
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .horizontalScroll(horizontalScrollState)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxSize()
     ) {
-        LazyColumn(
+        Box(
             modifier = Modifier
-                .width(totalWidth.coerceAtLeast(320.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                .fillMaxSize()
+                .horizontalScroll(horizontalScrollState)
         ) {
-            stickyHeader {
-                Row(
-                    modifier = Modifier
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.tertiary
+            LazyColumn(
+                modifier = Modifier.width(totalWidth.coerceAtLeast(330.dp))
+            ) {
+                stickyHeader {
+                    Row(
+                        modifier = Modifier
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF0F2942), Color(0xFF1E40AF))
                                 )
                             )
-                        )
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
-                        .padding(vertical = 8.dp)
-                ) {
-                    ReportTableCell("Name", nameWidth, Color.White, true)
-                    if (showOpBal) ReportTableCell("Op. Bal", colWidth, Color.White, true)
-                    if (showTrIn) ReportTableCell("Tr. In", colWidth, Color.White, true)
-                    if (showExp) ReportTableCell("Exp.", colWidth, Color.White, true)
-                    if (showTransfer) ReportTableCell("Transfer", colWidth, Color.White, true)
-                    if (showTrOut) ReportTableCell("Tr. Out", colWidth, Color.White, true)
-                    if (showClBal) ReportTableCell("Cl. Bal", colWidth, Color.White, true)
-                }
-            }
-
-            itemsIndexed(reportDataList) { index, data ->
-                val member = data.member
-                val openingBalance = data.openingBalance
-                val transferIn = data.transferIn
-                val expenditure = data.expenditure
-                val transferOut = data.transferOut
-                val closingBalance = data.closingBalance
-
-                val isExpanded = expandedMemberId == member.id
-
-                val backgroundColor = if (index % 2 == 0) {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                } else {
-                    MaterialTheme.colorScheme.surface
-                }
-
-                val displayName = if (!member.accountName.isNullOrBlank() && member.accountName != member.name) {
-                    "${member.name} (${member.accountName})"
-                } else {
-                    member.name
-                }
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
                             .fillMaxWidth()
-                            .background(backgroundColor)
                             .height(IntrinsicSize.Min)
+                            .padding(vertical = 4.dp)
                     ) {
-                        ReportTableCell(
-                            text = "$displayName ${if (isExpanded) "▲" else "▼"}",
-                            width = nameWidth,
-                            textColor = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            onClick = {
-                                expandedMemberId = if (isExpanded) null else member.id
-                            }
-                        )
-                        if (showOpBal) ReportTableCell(formatAmt(openingBalance), colWidth)
-                        if (showTrIn) ReportTableCell(formatAmt(transferIn), colWidth, textColor = Color(0xFF1565C0))
-                        if (showExp) ReportTableCell(formatAmt(expenditure), colWidth, textColor = Color(0xFFC62828))
-                        if (showTransfer) ReportTableCell(
-                            formatAmt(data.transfer),
-                            colWidth,
-                            textColor = if (data.transfer >= 0.0) Color(0xFF1565C0) else Color(0xFFEF6C00)
-                        )
-                        if (showTrOut) ReportTableCell(formatAmt(transferOut), colWidth, textColor = Color(0xFFEF6C00))
-                        if (showClBal) ReportTableCell(
-                            formatAmt(closingBalance),
-                            colWidth,
-                            fontWeight = FontWeight.Bold,
-                            textColor = if (closingBalance >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828)
-                        )
+                        ReportTableCell("Account", nameWidth, Color.White, true)
+                        if (showOpBal) ReportTableCell("Opening", colWidth, Color(0xFFE2E8F0), true)
+                        if (showReceipt) ReportTableCell("Receipt", colWidth, Color(0xFF86EFAC), true)
+                        if (showTrIn) ReportTableCell("Tr. In", colWidth, Color(0xFF7DD3FC), true)
+                        if (showTrOut) ReportTableCell("Tr. Out", colWidth, Color(0xFFFCD34D), true)
+                        if (showExp) ReportTableCell("Expense", colWidth, Color(0xFFFDA4AF), true)
+                        if (showTransfer) ReportTableCell("Transfer", colWidth, Color(0xFF93C5FD), true)
+                        if (showClBal) ReportTableCell("Closing", colWidth, Color.White, true)
+                    }
+                }
+
+                itemsIndexed(reportDataList) { index, data ->
+                    val member = data.member
+                    val openingBalance = data.openingBalance
+                    val receipt = receiptByMember[member.id] ?: 0.0
+                    val displayTrIn = if (showReceipt) (pureTransferInByMember[member.id] ?: 0.0) else data.transferIn
+                    val expenditure = data.expenditure
+                    val transferOut = data.transferOut
+                    val closingBalance = data.closingBalance
+
+                    val isExpanded = expandedMemberId == member.id
+                    val rowBg = if (index % 2 == 0) Color.White else Color(0xFFF8FAFC)
+
+                    val displayName = if (!member.accountName.isNullOrBlank() && member.accountName != member.name) {
+                        "${member.name} (${member.accountName})"
+                    } else {
+                        member.name
                     }
 
-                    // Expanded Transaction Log below this member row (Compact, Near, and Readable)
-                    AnimatedVisibility(visible = isExpanded) {
-                        val memberMeals = remember(allMeals, member.name, fromDateObj, toDateObj) {
-                            allMeals.filter {
-                                it.name == member.name && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time
-                            }.sortedBy { it.date }
-                        }
-
-                        Box(
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize()
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f))
-                                .padding(8.dp)
+                                .background(rowBg)
+                                .height(IntrinsicSize.Min)
                         ) {
-                            MemberTransactionDetailsView(
-                                memberName = member.name,
-                                transactions = memberMeals
+                            ReportTableCell(
+                                text = "$displayName ${if (isExpanded) "▲" else "▼"}",
+                                width = nameWidth,
+                                textColor = Color(0xFF0F2942),
+                                fontWeight = FontWeight.Bold,
+                                onClick = { expandedMemberId = if (isExpanded) null else member.id }
+                            )
+                            if (showOpBal) ReportTableCell(
+                                formatAmt(openingBalance),
+                                colWidth,
+                                textColor = Color(0xFF475569),
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (showReceipt) ReportTableCell(
+                                formatAmt(receipt),
+                                colWidth,
+                                textColor = Color(0xFF15803D),
+                                fontWeight = FontWeight.SemiBold,
+                                cellBg = Color(0xFFF0FDF4)
+                            )
+                            if (showTrIn) ReportTableCell(
+                                formatAmt(displayTrIn),
+                                colWidth,
+                                textColor = Color(0xFF0369A1),
+                                fontWeight = FontWeight.SemiBold,
+                                cellBg = Color(0xFFF0F9FF)
+                            )
+                            if (showTrOut) ReportTableCell(
+                                formatAmt(transferOut),
+                                colWidth,
+                                textColor = Color(0xFFB45309),
+                                fontWeight = FontWeight.SemiBold,
+                                cellBg = Color(0xFFFFFBEB)
+                            )
+                            if (showExp) ReportTableCell(
+                                formatAmt(expenditure),
+                                colWidth,
+                                textColor = Color(0xFFBE123C),
+                                fontWeight = FontWeight.SemiBold,
+                                cellBg = Color(0xFFFFF1F2)
+                            )
+                            if (showTransfer) ReportTableCell(
+                                formatAmt(data.transfer),
+                                colWidth,
+                                textColor = if (data.transfer >= 0.0) Color(0xFF0369A1) else Color(0xFFC2410C),
+                                fontWeight = FontWeight.SemiBold,
+                                cellBg = Color(0xFFF0F9FF)
+                            )
+                            if (showClBal) ReportTableCell(
+                                formatAmt(closingBalance),
+                                colWidth,
+                                fontWeight = FontWeight.ExtraBold,
+                                textColor = if (closingBalance >= 0.0) Color(0xFF166534) else Color(0xFF991B1B),
+                                cellBg = if (closingBalance >= 0.0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2)
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isExpanded,
+                            enter = expandVertically(tween(240)) + fadeIn(tween(220)),
+                            exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                        ) {
+                            val memberMeals = remember(allMeals, member.name, fromDateObj, toDateObj) {
+                                allMeals.filter {
+                                    it.name == member.name && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time
+                                }.sortedBy { it.date }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFF1F5F9))
+                                    .padding(8.dp)
+                            ) {
+                                MemberTransactionDetailsView(
+                                    memberName = member.name,
+                                    transactions = memberMeals
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Combined Totals Footer Row
+                if (reportDataList.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFE0E7FF))
+                                .height(IntrinsicSize.Min)
+                        ) {
+                            ReportTableCell("TOTAL", nameWidth, Color(0xFF1E3A8A), true, FontWeight.ExtraBold)
+                            if (showOpBal) ReportTableCell(formatAmt(totalOp), colWidth, Color(0xFF1E293B), true, FontWeight.Bold)
+                            if (showReceipt) ReportTableCell(formatAmt(totalReceipt), colWidth, Color(0xFF15803D), true, FontWeight.Bold)
+                            if (showTrIn) ReportTableCell(
+                                formatAmt(if (showReceipt) totalPureTrIn else totalTrIn),
+                                colWidth,
+                                Color(0xFF0369A1),
+                                true,
+                                FontWeight.Bold
+                            )
+                            if (showTrOut) ReportTableCell(formatAmt(totalTrOut), colWidth, Color(0xFFB45309), true, FontWeight.Bold)
+                            if (showExp) ReportTableCell(formatAmt(totalExp), colWidth, Color(0xFFBE123C), true, FontWeight.Bold)
+                            if (showTransfer) ReportTableCell(formatAmt(totalTransfer), colWidth, Color(0xFF0369A1), true, FontWeight.Bold)
+                            if (showClBal) ReportTableCell(
+                                formatAmt(totalCl),
+                                colWidth,
+                                textColor = if (totalCl >= 0.0) Color(0xFF166534) else Color(0xFF991B1B),
+                                isHeader = true,
+                                fontWeight = FontWeight.ExtraBold,
+                                cellBg = if (totalCl >= 0.0) Color(0xFFBBF7D0) else Color(0xFFFECACA)
                             )
                         }
                     }
                 }
             }
-
-            // Combined Totals Footer Row
-            if (reportDataList.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .height(IntrinsicSize.Min)
-                    ) {
-                        ReportTableCell("TOTAL (Combined)", nameWidth, MaterialTheme.colorScheme.onPrimaryContainer, true, FontWeight.Bold)
-                        if (showOpBal) ReportTableCell(formatAmt(totalOp), colWidth, MaterialTheme.colorScheme.onPrimaryContainer, true, FontWeight.Bold)
-                        if (showTrIn) ReportTableCell(formatAmt(totalTrIn), colWidth, Color(0xFF1565C0), true, FontWeight.Bold)
-                        if (showExp) ReportTableCell(formatAmt(totalExp), colWidth, Color(0xFFC62828), true, FontWeight.Bold)
-                        if (showTransfer) ReportTableCell(formatAmt(totalTransfer), colWidth, Color(0xFF1565C0), true, FontWeight.Bold)
-                        if (showTrOut) ReportTableCell(formatAmt(totalTrOut), colWidth, Color(0xFFEF6C00), true, FontWeight.Bold)
-                        if (showClBal) ReportTableCell(
-                            formatAmt(totalCl),
-                            colWidth,
-                            textColor = if (totalCl >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828),
-                            isHeader = true,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
+            com.kushal.mealapp.GlobalCalculatorOverlay()
         }
-        com.kushal.mealapp.GlobalCalculatorOverlay()
     }
 }
 
@@ -599,34 +637,92 @@ fun VerticalCardView(
     showTransferColumn: Boolean = false
 ) {
     var expandedMemberId by remember { mutableStateOf<Long?>(null) }
+    var selectedTxFilter by remember { mutableStateOf(MemberTxFilter.ALL) }
+
+    fun onTileClick(memberId: Long, filter: MemberTxFilter) {
+        if (expandedMemberId == memberId && selectedTxFilter == filter) {
+            expandedMemberId = null
+        } else {
+            expandedMemberId = memberId
+            selectedTxFilter = filter
+        }
+    }
+
+    val receiptByMember = remember(reportDataList, allMeals, fromDateObj, toDateObj) {
+        reportDataList.associate { data ->
+            val sum = allMeals.filter {
+                it.name == data.member.name &&
+                    it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time &&
+                    (it.item.startsWith("Receipt", ignoreCase = true) || it.item == "Deposit")
+            }.sumOf { it.price }
+            data.member.id to sum
+        }
+    }
+    val pureTransferInByMember = remember(reportDataList, allMeals, fromDateObj, toDateObj) {
+        reportDataList.associate { data ->
+            val sum = allMeals.filter {
+                it.name == data.member.name &&
+                    it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time &&
+                    it.item == "Transfer In"
+            }.sumOf { it.price }
+            data.member.id to sum
+        }
+    }
 
     val totalOp = remember(reportDataList) { reportDataList.sumOf { it.openingBalance } }
+    val totalReceipt = remember(receiptByMember) { receiptByMember.values.sum() }
+    val totalPureTrIn = remember(pureTransferInByMember) { pureTransferInByMember.values.sum() }
     val totalTrIn = remember(reportDataList) { reportDataList.sumOf { it.transferIn } }
     val totalExp = remember(reportDataList) { reportDataList.sumOf { it.expenditure } }
     val totalTrOut = remember(reportDataList) { reportDataList.sumOf { it.transferOut } }
     val totalCl = remember(reportDataList) { reportDataList.sumOf { it.closingBalance } }
 
+    val avatarGradients = remember {
+        listOf(
+            listOf(Color(0xFF1E40AF), Color(0xFF3B82F6)),
+            listOf(Color(0xFF6D28D9), Color(0xFFA855F7)),
+            listOf(Color(0xFF0F766E), Color(0xFF14B8A6)),
+            listOf(Color(0xFFC2410C), Color(0xFFF97316)),
+            listOf(Color(0xFFBE123C), Color(0xFFF43F5E))
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 12.dp)
     ) {
-        itemsIndexed(reportDataList) { _, data ->
+        itemsIndexed(reportDataList) { idx, data ->
             val member = data.member
             val openingBalance = data.openingBalance
+            val receipt = receiptByMember[member.id] ?: 0.0
+            val pureTrIn = pureTransferInByMember[member.id] ?: 0.0
             val transferIn = data.transferIn
             val expenditure = data.expenditure
             val transferOut = data.transferOut
             val closingBalance = data.closingBalance
 
             val isExpanded = expandedMemberId == member.id
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (isExpanded) 180f else 0f,
+                animationSpec = tween(220),
+                label = "chevronRotation"
+            )
+            val grad = avatarGradients[idx % avatarGradients.size]
 
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                shadowElevation = 3.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(
+                    modifier = Modifier
+                        .padding(14.dp)
+                        .animateContentSize()
+                ) {
+                    // Header: Gradient Avatar + Name + Closing Balance Pill + Animated Chevron
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -634,111 +730,235 @@ fun VerticalCardView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = member.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            if (!member.accountName.isNullOrBlank() && member.accountName != member.name) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
-                                ) {
-                                    Text(
-                                        text = member.accountName,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            } else if (!member.accountType.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.tertiaryContainer
-                                ) {
-                                    Text(
-                                        text = member.accountType,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isExpanded) "▲ Hide" else "▼ View",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (closingBalance >= 0.0) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text(
-                                text = "Balance: ${formatAmt(closingBalance)}",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                color = if (closingBalance >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(grad)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = member.name.firstOrNull()?.uppercase() ?: "A",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = member.name,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F172A),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val subtitle = when {
+                                    !member.accountName.isNullOrBlank() && member.accountName != member.name -> member.accountName
+                                    !member.accountType.isNullOrBlank() -> member.accountType
+                                    else -> "Personal Account"
+                                }
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (closingBalance >= 0.0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
+                                border = BorderStroke(
+                                    0.5.dp,
+                                    if (closingBalance >= 0.0) Color(0xFF86EFAC) else Color(0xFFFCA5A5)
+                                )
+                            ) {
+                                Text(
+                                    text = "₹${formatAmt(closingBalance)}",
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    color = if (closingBalance >= 0.0) Color(0xFF166534) else Color(0xFF991B1B),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = if (isExpanded) "Hide transactions" else "View transactions",
+                                tint = Color(0xFF64748B),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .rotate(chevronRotation)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        MetricItem("Op. Bal", formatAmt(openingBalance))
-                        MetricItem("Transfer In", formatAmt(transferIn), Color(0xFF1565C0))
-                        MetricItem("Expenditure", formatAmt(expenditure), Color(0xFFC62828))
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        if (showTransferColumn) {
-                            MetricItem(
+                    // Colorful Metric Tiles Grid
+                    if (showTransferColumn) {
+                        // Group Report Card View (preserves Transfer semantics)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ReportMetricTile("Opening", "₹${formatAmt(openingBalance)}", Color(0xFF334155), Color(0xFFF1F5F9), Modifier.weight(1f))
+                            ReportMetricTile("Tr. In / Paid", "₹${formatAmt(transferIn)}", Color(0xFF0369A1), Color(0xFFE0F2FE), Modifier.weight(1f))
+                            ReportMetricTile("Expense", "₹${formatAmt(expenditure)}", Color(0xFFBE123C), Color(0xFFFFE4E6), Modifier.weight(1f))
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ReportMetricTile(
                                 "Transfer",
-                                formatAmt(data.transfer),
-                                if (data.transfer >= 0.0) Color(0xFF1565C0) else Color(0xFFEF6C00)
+                                "₹${formatAmt(data.transfer)}",
+                                if (data.transfer >= 0.0) Color(0xFF0369A1) else Color(0xFFC2410C),
+                                if (data.transfer >= 0.0) Color(0xFFE0F2FE) else Color(0xFFFFEDD5),
+                                Modifier.weight(1f)
                             )
-                        } else {
-                            MetricItem("Transfer Out", formatAmt(transferOut), Color(0xFFEF6C00))
+                            ReportMetricTile(
+                                "Closing Bal",
+                                "₹${formatAmt(closingBalance)}",
+                                if (closingBalance >= 0.0) Color(0xFF166534) else Color(0xFF991B1B),
+                                if (closingBalance >= 0.0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
+                                Modifier.weight(1f),
+                                isBold = true
+                            )
                         }
-                        MetricItem("Cl. Bal", formatAmt(closingBalance), fontWeight = FontWeight.Bold, textColor = if (closingBalance >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828))
+                    } else {
+                        // Personal Account Report Card View (Receipt, Transfer In, Transfer Out & Expenditure are clickable filters!)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ReportMetricTile("Opening", "₹${formatAmt(openingBalance)}", Color(0xFF334155), Color(0xFFF1F5F9), Modifier.weight(1f))
+                            ReportMetricTile(
+                                label = "Receipt",
+                                value = "₹${formatAmt(receipt)}",
+                                valueColor = Color(0xFF15803D),
+                                bgColor = Color(0xFFDCFCE7),
+                                modifier = Modifier.weight(1f),
+                                isSelected = isExpanded && selectedTxFilter == MemberTxFilter.RECEIPT,
+                                onClick = { onTileClick(member.id, MemberTxFilter.RECEIPT) }
+                            )
+                            ReportMetricTile(
+                                label = "Transfer In",
+                                value = "₹${formatAmt(pureTrIn)}",
+                                valueColor = Color(0xFF0369A1),
+                                bgColor = Color(0xFFE0F2FE),
+                                modifier = Modifier.weight(1f),
+                                isSelected = isExpanded && selectedTxFilter == MemberTxFilter.TRANSFER_IN,
+                                onClick = { onTileClick(member.id, MemberTxFilter.TRANSFER_IN) }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ReportMetricTile(
+                                label = "Transfer Out",
+                                value = "₹${formatAmt(transferOut)}",
+                                valueColor = Color(0xFFB45309),
+                                bgColor = Color(0xFFFEF3C7),
+                                modifier = Modifier.weight(1f),
+                                isSelected = isExpanded && selectedTxFilter == MemberTxFilter.TRANSFER_OUT,
+                                onClick = { onTileClick(member.id, MemberTxFilter.TRANSFER_OUT) }
+                            )
+                            ReportMetricTile(
+                                label = "Expenditure",
+                                value = "₹${formatAmt(expenditure)}",
+                                valueColor = Color(0xFFBE123C),
+                                bgColor = Color(0xFFFFE4E6),
+                                modifier = Modifier.weight(1f),
+                                isSelected = isExpanded && selectedTxFilter == MemberTxFilter.EXPENDITURE,
+                                onClick = { onTileClick(member.id, MemberTxFilter.EXPENDITURE) }
+                            )
+                            ReportMetricTile(
+                                label = "Closing Bal",
+                                value = "₹${formatAmt(closingBalance)}",
+                                valueColor = if (closingBalance >= 0.0) Color(0xFF166534) else Color(0xFF991B1B),
+                                bgColor = if (closingBalance >= 0.0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
+                                modifier = Modifier.weight(1f),
+                                isBold = true
+                            )
+                        }
                     }
 
                     // Expanded Transaction Log below card
-                    AnimatedVisibility(visible = isExpanded) {
-                        val memberMeals = remember(allMeals, member.name, fromDateObj, toDateObj) {
-                            allMeals.filter {
-                                it.name == member.name && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically(tween(240)) + fadeIn(tween(220)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                    ) {
+                        val activeFilter = if (showTransferColumn) MemberTxFilter.ALL else selectedTxFilter
+                        val memberMeals = remember(allMeals, member.name, fromDateObj, toDateObj, activeFilter) {
+                            allMeals.filter { meal ->
+                                val inRange = meal.name == member.name &&
+                                    meal.date.time >= fromDateObj.time &&
+                                    meal.date.time <= toDateObj.time
+                                if (!inRange) return@filter false
+                                when (activeFilter) {
+                                    MemberTxFilter.ALL -> true
+                                    MemberTxFilter.RECEIPT ->
+                                        meal.item.startsWith("Receipt", ignoreCase = true) ||
+                                            meal.item.equals("Deposit", ignoreCase = true)
+                                    MemberTxFilter.TRANSFER_IN ->
+                                        meal.item.equals("Transfer In", ignoreCase = true)
+                                    MemberTxFilter.TRANSFER_OUT ->
+                                        meal.item.equals("Transfer Out", ignoreCase = true)
+                                    MemberTxFilter.EXPENDITURE ->
+                                        !meal.item.startsWith("Receipt", ignoreCase = true) &&
+                                            !meal.item.equals("Deposit", ignoreCase = true) &&
+                                            !meal.item.equals("Transfer In", ignoreCase = true) &&
+                                            !meal.item.equals("Transfer Out", ignoreCase = true)
+                                }
                             }.sortedBy { it.date }
                         }
 
                         Column {
                             Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), thickness = 1.dp)
-                            Spacer(modifier = Modifier.height(8.dp))
+                            HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 1.dp)
+                            if (!showTransferColumn) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    MemberTxFilter.entries.forEach { f ->
+                                        val isFilterSelected = selectedTxFilter == f
+                                        FilterChip(
+                                            selected = isFilterSelected,
+                                            onClick = { selectedTxFilter = f },
+                                            label = {
+                                                Text(
+                                                    text = f.label,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isFilterSelected) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                             MemberTransactionDetailsView(
                                 memberName = member.name,
-                                transactions = memberMeals
+                                transactions = memberMeals,
+                                filterLabel = if (activeFilter == MemberTxFilter.ALL) "" else activeFilter.label
                             )
                         }
                     }
@@ -746,64 +966,82 @@ fun VerticalCardView(
             }
         }
 
-        // Combined Summary Card for Vertical View
+        // Gradient Hero Combined Summary Card
         if (reportDataList.isNotEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Transparent,
+                    shadowElevation = 4.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFF0F2942), Color(0xFF1E40AF)))
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "📊 (All Accounts)",
-                                style = MaterialTheme.typography.titleMedium,
+                                text = "📊 All Accounts Summary",
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = Color.White
                             )
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (totalCl >= 0.0) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (totalCl >= 0.0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2)
                             ) {
                                 Text(
-                                    text = "Net Cl. Bal: ${formatAmt(totalCl)}",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    color = if (totalCl >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
+                                    text = "Net: ₹${formatAmt(totalCl)}",
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    color = if (totalCl >= 0.0) Color(0xFF166534) else Color(0xFF991B1B),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f), thickness = 1.dp)
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            MetricItem("Total Op. Bal", formatAmt(totalOp), fontWeight = FontWeight.Bold)
-                            MetricItem("Total Tr. In", formatAmt(totalTrIn), Color(0xFF1565C0), fontWeight = FontWeight.Bold)
-                            MetricItem("Total Exp.", formatAmt(totalExp), Color(0xFFC62828), fontWeight = FontWeight.Bold)
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            MetricItem("Total Tr. Out", formatAmt(totalTrOut), Color(0xFFEF6C00), fontWeight = FontWeight.Bold)
-                            MetricItem("Net Closing Bal", formatAmt(totalCl), if (totalCl >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828), fontWeight = FontWeight.Bold)
+                        if (showTransferColumn) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ReportDarkMetricTile("Total Opening", "₹${formatAmt(totalOp)}", Color(0xFFE2E8F0), Modifier.weight(1f))
+                                ReportDarkMetricTile("Total Tr. In", "₹${formatAmt(totalTrIn)}", Color(0xFF7DD3FC), Modifier.weight(1f))
+                                ReportDarkMetricTile("Total Exp.", "₹${formatAmt(totalExp)}", Color(0xFFFDA4AF), Modifier.weight(1f))
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ReportDarkMetricTile("Total Opening", "₹${formatAmt(totalOp)}", Color(0xFFE2E8F0), Modifier.weight(1f))
+                                ReportDarkMetricTile("Total Receipt", "₹${formatAmt(totalReceipt)}", Color(0xFF86EFAC), Modifier.weight(1f))
+                                ReportDarkMetricTile("Total Tr. In", "₹${formatAmt(totalPureTrIn)}", Color(0xFF7DD3FC), Modifier.weight(1f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ReportDarkMetricTile("Total Tr. Out", "₹${formatAmt(totalTrOut)}", Color(0xFFFCD34D), Modifier.weight(1f))
+                                ReportDarkMetricTile("Total Expense", "₹${formatAmt(totalExp)}", Color(0xFFFDA4AF), Modifier.weight(1f))
+                                ReportDarkMetricTile(
+                                    "Net Closing",
+                                    "₹${formatAmt(totalCl)}",
+                                    if (totalCl >= 0.0) Color(0xFF86EFAC) else Color(0xFFFCA5A5),
+                                    Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -813,54 +1051,137 @@ fun VerticalCardView(
 }
 
 @Composable
-fun MemberTransactionDetailsView(
-    memberName: String,
-    transactions: List<Meal1>
+private fun ReportMetricTile(
+    label: String,
+    value: String,
+    valueColor: Color,
+    bgColor: Color,
+    modifier: Modifier = Modifier,
+    isBold: Boolean = false,
+    isSelected: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
-    val totalAmount = remember(transactions) { transactions.sumOf { it.price } }
-
-    Card(
-        modifier = Modifier
-            .widthIn(max = 330.dp)
-            .padding(vertical = 4.dp),
+    Surface(
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        color = bgColor,
+        border = when {
+            isSelected -> BorderStroke(1.8.dp, valueColor)
+            onClick != null -> BorderStroke(0.6.dp, valueColor.copy(alpha = 0.25f))
+            else -> null
+        },
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        Column(modifier = Modifier.padding(6.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
-                text = "📋 Transaction Details for $memberName",
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                color = valueColor.copy(alpha = if (isSelected) 1f else 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                fontSize = 12.sp,
+                fontWeight = if (isBold || isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReportDarkMetricTile(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White.copy(alpha = 0.12f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 6.dp, start = 4.dp)
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
 
-            // Table Header Row (Matching SummaryTable.kt style)
+@Composable
+fun MemberTransactionDetailsView(
+    memberName: String,
+    transactions: List<Meal1>,
+    filterLabel: String = ""
+) {
+    val totalAmount = remember(transactions) {
+        transactions.sumOf { meal ->
+            val isInflow = meal.item.startsWith("Receipt", ignoreCase = true) ||
+                meal.item.equals("Deposit", ignoreCase = true) ||
+                meal.item.equals("Transfer In", ignoreCase = true)
+            if (isInflow && meal.price >= 0) abs(meal.price) else -abs(meal.price)
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+        color = Color.White
+    ) {
+        Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFE0F7FA))
-                    .padding(vertical = 6.dp, horizontal = 10.dp),
+                    .background(Color(0xFFEFF6FF))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("S.No. / Date", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
-                    Text("Name", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
+                val heading = if (filterLabel.isNotBlank()) {
+                    "📋 $memberName • $filterLabel (${transactions.size} txns)"
+                } else {
+                    "📋 $memberName (${transactions.size} txns)"
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text("Item / Remark", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
-                    Text("Amount (Rs.)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
-                }
+                Text(
+                    text = heading,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1E3A8A)
+                )
             }
 
             if (transactions.isEmpty()) {
                 Text(
-                    text = "No transactions found for $memberName in the selected date range.",
+                    text = "No transactions found in the selected date range.",
                     fontSize = 12.sp,
-                    color = Color.Gray,
+                    color = Color(0xFF64748B),
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -868,43 +1189,109 @@ fun MemberTransactionDetailsView(
                 )
             } else {
                 transactions.forEachIndexed { index, meal ->
+                    val isReceipt = meal.item.startsWith("Receipt", ignoreCase = true) || meal.item.equals("Deposit", ignoreCase = true)
+                    val isTransferIn = meal.item.equals("Transfer In", ignoreCase = true)
+                    val isTransferOut = meal.item.equals("Transfer Out", ignoreCase = true)
+
+                    val badgeIcon: androidx.compose.ui.graphics.vector.ImageVector
+                    val badgeColor: Color
+                    val badgeBg: Color
+                    val sign: String
+                    when {
+                        isReceipt -> {
+                            badgeIcon = Icons.Default.ArrowDownward
+                            badgeColor = Color(0xFF15803D)
+                            badgeBg = Color(0xFFDCFCE7)
+                            sign = "+"
+                        }
+                        isTransferIn -> {
+                            badgeIcon = Icons.Default.SwapHoriz
+                            badgeColor = Color(0xFF0369A1)
+                            badgeBg = Color(0xFFE0F2FE)
+                            sign = "+"
+                        }
+                        isTransferOut -> {
+                            badgeIcon = Icons.Default.SwapHoriz
+                            badgeColor = Color(0xFFB45309)
+                            badgeBg = Color(0xFFFEF3C7)
+                            sign = "-"
+                        }
+                        else -> {
+                            badgeIcon = Icons.Default.ArrowUpward
+                            badgeColor = Color(0xFFBE123C)
+                            badgeBg = Color(0xFFFFE4E6)
+                            sign = "-"
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp, horizontal = 10.dp),
+                            .padding(vertical = 7.dp, horizontal = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${index + 1}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-                            Text(formatDate(meal.date), fontSize = 11.sp, color = Color.DarkGray)
-                            Text(meal.name, fontSize = 12.sp, color = Color.Black)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(badgeBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(badgeIcon, contentDescription = null, tint = badgeColor, modifier = Modifier.size(15.dp))
+                            }
+                            Column {
+                                Text(meal.item, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    text = buildString {
+                                        append(formatDate(meal.date))
+                                        if (meal.expenditure.isNotBlank()) {
+                                            append(" • ")
+                                            append(meal.expenditure)
+                                        }
+                                    },
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF64748B),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text(meal.item, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF6A1B9A))
-                            Text(meal.expenditure, fontSize = 11.sp, color = Color.Gray)
-                            Text(formatAmt(meal.price), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF004D40))
-                        }
+                        Text(
+                            text = "${sign}₹${formatAmt(abs(meal.price))}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
                     }
                     if (index < transactions.lastIndex) {
-                        HorizontalDivider(color = Color.LightGray, thickness = 0.5.dp)
+                        HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 0.8.dp)
                     }
                 }
 
-                HorizontalDivider(color = Color.DarkGray, thickness = 1.dp)
-
                 // Summary Total Footer
+                val isNetPositive = totalAmount >= 0.0
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFE8F5E9))
-                        .padding(vertical = 8.dp, horizontal = 10.dp),
+                        .background(if (isNetPositive) Color(0xFFDCFCE7) else Color(0xFFFEE2E2))
+                        .padding(vertical = 7.dp, horizontal = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Total Amount:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-                    Text(formatAmt(totalAmount), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF004D40))
+                    Text("Period Net:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                    Text(
+                        text = "${if (isNetPositive) "+" else "-"}₹${formatAmt(abs(totalAmount))}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isNetPositive) Color(0xFF166534) else Color(0xFF991B1B)
+                    )
                 }
             }
         }
@@ -926,14 +1313,16 @@ fun ReportTableCell(
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     isHeader: Boolean = false,
     fontWeight: FontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
+    cellBg: Color = Color.Transparent,
     onClick: (() -> Unit)? = null
 ) {
     Box(
         modifier = Modifier
             .width(width)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+            .background(cellBg)
+            .border(0.5.dp, Color(0xFFE2E8F0))
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(8.dp),
+            .padding(horizontal = 6.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -941,7 +1330,9 @@ fun ReportTableCell(
             color = textColor,
             textAlign = TextAlign.Center,
             fontWeight = fontWeight,
-            fontSize = 13.sp
+            fontSize = 12.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -113,6 +113,13 @@ class MealActivity : ComponentActivity() {
                     composable("smart_note") {
                         SmartNoteScreen(viewModel = mealViewModel)
                     }
+
+                    composable("calendar") {
+                        CalendarScreen(
+                            viewModel = mealViewModel,
+                            onNavigateToAddExp = { navController.navigate("meal_form") }
+                        )
+                    }
                 }
 
                 AutoSyncFlashOverlay()

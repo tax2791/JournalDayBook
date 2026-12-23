@@ -100,15 +100,21 @@ fun Listwise(
     val toDateDialogState = rememberMaterialDialogState()
 
     // --- Derived Data for Filters (Personal Accounts only, separate from Group Members) ---
-    val groupOnlyNames = remember(allMembers) {
-        val personalNames = allMembers.filter { it.type == "Personal Account" }.map { it.name }.toSet()
+    val personalMembers = remember(allMembers) {
+        allMembers.filter { it.type == "Personal Account" }
+    }
+    val groupOnlyNames = remember(allMembers, personalMembers) {
+        val personalNames = personalMembers.map { it.name }.toSet()
         allMembers.filter { it.type == "Group Member" }.map { it.name }.toSet() - personalNames
     }
-    val uniqueMealNames = remember(allMembers) {
-        (allMembers.filter { it.type == "Personal Account" }.map { it.name }.distinct() + ALL_OPTION).sorted()
+    val personalMeals = remember(allMeals1, groupOnlyNames) {
+        allMeals1.filter { it.name !in groupOnlyNames }
     }
-    val uniqueMealItems = remember(allMeals1, groupOnlyNames) {
-        (allMeals1.filter { it.name !in groupOnlyNames }.map { it.item }.distinct() + ALL_OPTION).sorted()
+    val uniqueMealNames = remember(personalMembers) {
+        (personalMembers.map { it.name }.distinct() + ALL_OPTION).sorted()
+    }
+    val uniqueMealItems = remember(personalMeals) {
+        (personalMeals.map { it.item }.distinct() + ALL_OPTION).sorted()
     }
 
     val nameFilterDisplay = remember(selectedNames) {
@@ -130,18 +136,18 @@ fun getTransactionDelta(meal: Meal1): Double {
     }
 }
 
-    // Map of transaction ID to cumulative running balance up to that transaction
-    val runningBalancesMap = remember(allMeals1, allMembers) {
+    // Map of transaction ID to cumulative running balance up to that transaction (Personal Accounts only)
+    val runningBalancesMap = remember(personalMeals, personalMembers) {
         val map = mutableMapOf<Int, Double>()
         val memberBalMap = mutableMapOf<String, Double>()
 
-        // Initialize each member's starting balance with their base openingBalance from the Member table
-        allMembers.forEach { member ->
+        // Initialize each personal account's starting balance from the Member table
+        personalMembers.forEach { member ->
             memberBalMap[member.name] = member.openingBalance
         }
 
         // Chronological sorting guarantees retrospective adjustment for backdated entries
-        val sortedAll = allMeals1.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
+        val sortedAll = personalMeals.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
         sortedAll.forEach { m ->
             val current = memberBalMap[m.name] ?: 0.0
             val delta = getTransactionDelta(m)
@@ -152,15 +158,15 @@ fun getTransactionDelta(meal: Meal1): Double {
         map
     }
 
-    // Opening Balance prior to From Date (Base Member openingBalance + Net Prior Transactions before From Date)
-    val openingBalancesMap = remember(allMeals1, allMembers, fromDate) {
+    // Opening Balance prior to From Date (Personal Accounts only)
+    val openingBalancesMap = remember(personalMeals, personalMembers, fromDate) {
         val map = mutableMapOf<String, Double>()
-        allMembers.forEach { member ->
+        personalMembers.forEach { member ->
             map[member.name] = member.openingBalance
         }
 
         if (fromDate.isNotEmpty()) {
-            allMeals1.filter { formatDate(it.date) < fromDate }.forEach { m ->
+            personalMeals.filter { formatDate(it.date) < fromDate }.forEach { m ->
                 val delta = getTransactionDelta(m)
                 map[m.name] = (map[m.name] ?: 0.0) + delta
             }
@@ -176,16 +182,16 @@ fun getTransactionDelta(meal: Meal1): Double {
         }
     }
 
-    // Map of Date String -> Map of Member Name -> cumulative opening balance at start of that date
-    val dateMemberOpeningMap = remember(allMeals1, allMembers) {
+    // Map of Date String -> Map of Personal Account Name -> cumulative opening balance at start of that date
+    val dateMemberOpeningMap = remember(personalMeals, personalMembers) {
         val dateMap = mutableMapOf<String, Map<String, Double>>()
         val currentMemberBalMap = mutableMapOf<String, Double>()
 
-        allMembers.forEach { member ->
+        personalMembers.forEach { member ->
             currentMemberBalMap[member.name] = member.openingBalance
         }
 
-        val sortedAll = allMeals1.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
+        val sortedAll = personalMeals.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
         var currentProcessedDate = ""
 
         sortedAll.forEach { m ->
@@ -202,9 +208,8 @@ fun getTransactionDelta(meal: Meal1): Double {
     }
 
     // --- Filter Logic ---
-    val filteredMeals = remember(allMeals1, groupOnlyNames, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
-        allMeals1.filter { meal ->
-            if (meal.name in groupOnlyNames) return@filter false
+    val filteredMeals = remember(personalMeals, fromDate, toDate, selectedNames, selectedItems, selectedTypes) {
+        personalMeals.filter { meal ->
             val mealDate = formatDate(meal.date)
 
             val isDateInRange = (fromDate.isEmpty() || mealDate >= fromDate) &&
@@ -263,9 +268,9 @@ fun getTransactionDelta(meal: Meal1): Double {
         filteredMeals.map { it.name }.toSet()
     }
 
-    val accountsWithNoTransactions = remember(allMembers, accountsInFilteredMeals, selectedNames) {
+    val accountsWithNoTransactions = remember(personalMembers, accountsInFilteredMeals, selectedNames) {
         val targetNames = if (selectedNames.isEmpty() || ALL_OPTION in selectedNames) {
-            allMembers.map { it.name }.distinct().sorted()
+            personalMembers.map { it.name }.distinct().sorted()
         } else {
             selectedNames.toList().sorted()
         }
@@ -521,7 +526,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 val relevantAccounts = if (selectedNames.isEmpty() || ALL_OPTION in selectedNames) {
-                                    allMembers.map { it.name }.distinct().sorted()
+                                    personalMembers.map { it.name }.distinct().sorted()
                                 } else {
                                     selectedNames.toList().sorted()
                                 }
@@ -654,7 +659,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                             }
                             else -> {
                                 val relevantAccounts = if (selectedNames.isEmpty() || ALL_OPTION in selectedNames) {
-                                    (allMembers.map { it.name } + filteredMeals.map { it.name }).distinct().sorted()
+                                    (personalMembers.map { it.name } + filteredMeals.map { it.name }).distinct().sorted()
                                 } else {
                                     selectedNames.toList().sorted()
                                 }

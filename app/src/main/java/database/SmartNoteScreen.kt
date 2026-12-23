@@ -19,17 +19,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.*
@@ -39,17 +45,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.GlobalCalculatorOverlay
 import java.text.SimpleDateFormat
@@ -88,7 +99,8 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
     var fromDateStr by remember { mutableStateOf("") }
     var toDateStr by remember { mutableStateOf("") }
 
-    // --- Dialog States for Add / Edit / Delete / Reminder ---
+    // --- Dialog States for View / Add / Edit / Delete / Reminder ---
+    var noteToViewId by remember { mutableStateOf<Long?>(null) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteToEdit by remember { mutableStateOf<SmartNote?>(null) }
     var noteToDelete by remember { mutableStateOf<SmartNote?>(null) }
@@ -393,6 +405,9 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                             note = note,
                             dateFormat = dateFormat,
                             globalFontScale = globalFontScale,
+                            onOpenFullScreen = {
+                                noteToViewId = note.id
+                            },
                             onEdit = {
                                 noteToEdit = note
                                 showNoteDialog = true
@@ -413,6 +428,36 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                     }
                 }
             }
+        }
+
+        // --- Full-Screen Note Viewer / Reader Dialog ---
+        val viewingNote = remember(noteToViewId, allNotes) {
+            noteToViewId?.let { id -> allNotes.firstOrNull { it.id == id } }
+        }
+        viewingNote?.let { note ->
+            FullScreenNoteViewerDialog(
+                note = note,
+                dateFormat = dateFormat,
+                globalFontScale = globalFontScale,
+                onMinimize = { noteToViewId = null },
+                onEdit = {
+                    noteToEdit = note
+                    showNoteDialog = true
+                },
+                onDelete = {
+                    noteToDelete = note
+                    noteToViewId = null
+                },
+                onSetReminder = {
+                    noteForReminder = note
+                },
+                onToggleCheckbox = { lineIndex ->
+                    val updatedContent = toggleCheckboxInContent(note.content, lineIndex)
+                    if (updatedContent != note.content) {
+                        viewModel.updateSmartNote(note.copy(content = updatedContent), context)
+                    }
+                }
+            )
         }
 
         // --- Add / Edit Note Dialog ---
@@ -694,6 +739,7 @@ fun NoteContentFormatted(
     bodyColor: Color,
     fontFamily: FontFamily,
     maxHeight: Dp = 240.dp,
+    scrollable: Boolean = true,
     onToggleCheckbox: (Int) -> Unit = {}
 ) {
     val formattedLines = remember(rawContent) { parseFormattedContent(rawContent) }
@@ -701,8 +747,15 @@ fun NoteContentFormatted(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = maxHeight)
-            .verticalScroll(rememberScrollState())
+            .then(
+                if (scrollable) {
+                    Modifier
+                        .heightIn(max = maxHeight)
+                        .verticalScroll(rememberScrollState())
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             formattedLines.forEach { line ->
@@ -768,6 +821,7 @@ fun NoteCard(
     note: SmartNote,
     dateFormat: SimpleDateFormat,
     globalFontScale: Float = 1.0f,
+    onOpenFullScreen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onSetReminder: () -> Unit,
@@ -782,21 +836,23 @@ fun NoteCard(
     val titleFontSize = (sizePair.first.value * globalFontScale).sp
     val bodyFontSize = (sizePair.second.value * globalFontScale).sp
 
+    val isDarkCard = palette.cardBg == Color(0xFF1E293B)
     val titleColor = if (customTextColor != Color.Unspecified) customTextColor else palette.defaultTitleColor
-    val bodyColor = if (customTextColor != Color.Unspecified) customTextColor else if (palette.cardBg == Color(0xFF1E293B)) Color(0xFFE2E8F0) else Color(0xFF263238)
-
-    var isMaximized by remember(note.id) { mutableStateOf(false) }
+    val bodyColor = if (customTextColor != Color.Unspecified) customTextColor else if (isDarkCard) Color(0xFFE2E8F0) else Color(0xFF263238)
+    val subtleColor = if (isDarkCard) Color(0xFF94A3B8) else Color(0xFF64748B)
 
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = palette.cardBg),
         border = BorderStroke(1.dp, palette.borderColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        modifier = Modifier.fillMaxWidth()
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenFullScreen() }
     ) {
         Column(
             modifier = Modifier
-                .padding(16.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
                 .animateContentSize()
         ) {
             // Header Row: Tag Badge & Action Icons
@@ -806,20 +862,20 @@ fun NoteCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = palette.tagBg
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tag,
                             contentDescription = "Tag",
                             tint = palette.tagColor,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = design.cleanTag,
                             fontSize = 11.sp,
@@ -832,26 +888,26 @@ fun NoteCard(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(
-                        onClick = { isMaximized = !isMaximized },
-                        modifier = Modifier.size(32.dp)
+                        onClick = onOpenFullScreen,
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
-                            imageVector = if (isMaximized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isMaximized) "Minimize Note" else "Maximize Note",
-                            tint = titleColor,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.Default.OpenInFull,
+                            contentDescription = "Expand Note",
+                            tint = titleColor.copy(alpha = 0.85f),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Note", tint = titleColor, modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit Note", tint = titleColor, modifier = Modifier.size(16.dp))
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete Note", tint = Color(0xFFD32F2F), modifier = Modifier.size(18.dp))
+                    IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete Note", tint = Color(0xFFD32F2F), modifier = Modifier.size(16.dp))
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Note Title
             Text(
@@ -859,26 +915,30 @@ fun NoteCard(
                 fontSize = titleFontSize,
                 fontWeight = FontWeight.Bold,
                 color = titleColor,
-                fontFamily = fontFamily
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Note Content (Formatted, Minimizable/Maximizable & Scrollable)
-            NoteContentFormatted(
-                rawContent = note.content,
-                bodyFontSize = bodyFontSize,
-                bodyColor = bodyColor,
                 fontFamily = fontFamily,
-                maxHeight = if (isMaximized) 420.dp else 110.dp,
-                onToggleCheckbox = onToggleCheckbox
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = palette.borderColor, thickness = 0.5.dp)
-            Spacer(modifier = Modifier.height(8.dp))
+            if (note.content.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                // Compact Note Content Preview (tap card for full-screen view)
+                NoteContentFormatted(
+                    rawContent = note.content,
+                    bodyFontSize = bodyFontSize,
+                    bodyColor = bodyColor,
+                    fontFamily = fontFamily,
+                    maxHeight = 112.dp,
+                    scrollable = true,
+                    onToggleCheckbox = onToggleCheckbox
+                )
+            }
 
-            // Note Footer Date & Active Reminder Badge
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = palette.borderColor, thickness = 0.5.dp)
+            Spacer(modifier = Modifier.height(7.dp))
+
+            // Note Footer Date, Reminder Badge & Open Hint
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -887,7 +947,7 @@ fun NoteCard(
                 Text(
                     text = "📅 ${dateFormat.format(note.date)}",
                     fontSize = 11.sp,
-                    color = if (palette.cardBg == Color(0xFF1E293B)) Color(0xFF94A3B8) else Color.DarkGray,
+                    color = subtleColor,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = fontFamily
                 )
@@ -895,38 +955,283 @@ fun NoteCard(
                 if (design.hasReminder) {
                     Spacer(modifier = Modifier.width(8.dp))
                     val reminderLabel = if (design.reminderDateMillis > 0L) {
-                        val remDateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(design.reminderDateMillis))
+                        val remDateStr = SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(design.reminderDateMillis))
                         val remTimeStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(design.reminderDateMillis))
                         val freq = design.repeatMode.ifBlank { "One-Time" }
-                        if (freq == "One-Time") {
-                            "⏰ $remDateStr at $remTimeStr • One-Time"
-                        } else {
-                            "⏰ $freq at $remTimeStr • From $remDateStr"
-                        }
+                        if (freq == "One-Time") "⏰ $remDateStr • $remTimeStr" else "⏰ $freq • $remTimeStr"
                     } else {
                         "⏰ Reminder Active"
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = titleColor.copy(alpha = 0.15f),
-                        border = BorderStroke(0.5.dp, titleColor.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(8.dp),
+                        color = titleColor.copy(alpha = 0.14f),
+                        border = BorderStroke(0.5.dp, titleColor.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .clickable { onSetReminder() }
                     ) {
+                        Text(
+                            text = reminderLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = titleColor,
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Tap to read",
+                        fontSize = 10.sp,
+                        color = subtleColor.copy(alpha = 0.85f),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+// --- Full-Screen Note Viewer / Reader Dialog ---
+
+@Composable
+fun FullScreenNoteViewerDialog(
+    note: SmartNote,
+    dateFormat: SimpleDateFormat,
+    globalFontScale: Float = 1.0f,
+    onMinimize: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onSetReminder: () -> Unit,
+    onToggleCheckbox: (Int) -> Unit = {}
+) {
+    val design = remember(note.tag) { parseNoteDesign(note.tag) }
+    val palette = cardThemes.getOrElse(design.themeIdx) { cardThemes[0] }
+    val fontFamily = fontFamilies.getOrElse(design.fontIdx) { fontFamilies[0] }.first
+    val customTextColor = textColors.getOrElse(design.textColorIdx) { textColors[0] }.first
+
+    val sizePair = fontSizesList.getOrElse(design.fontSizeIdx) { fontSizesList[1] }.first
+    val titleFontSize = ((sizePair.first.value + 4f) * globalFontScale).sp
+    val bodyFontSize = ((sizePair.second.value + 1f) * globalFontScale).sp
+
+    val isDarkCard = palette.cardBg == Color(0xFF1E293B)
+    val titleColor = if (customTextColor != Color.Unspecified) customTextColor else palette.defaultTitleColor
+    val bodyColor = if (customTextColor != Color.Unspecified) customTextColor else if (isDarkCard) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+    val subtleColor = if (isDarkCard) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val surfaceBg = if (isDarkCard) Color(0xFF0F172A) else palette.cardBg
+
+    Dialog(
+        onDismissRequest = onMinimize,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+            color = surfaceBg
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Sleek Top Action Bar with Minimize Button
+                Surface(
+                    color = if (isDarkCard) Color(0xFF1E293B) else Color.White.copy(alpha = 0.85f),
+                    shadowElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Minimize Pill Button
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isDarkCard) Color.White.copy(alpha = 0.12f) else Color(0xFFF1F5F9),
+                            border = BorderStroke(1.dp, palette.borderColor),
+                            modifier = Modifier.clickable { onMinimize() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CloseFullscreen,
+                                    contentDescription = "Minimize Note",
+                                    tint = titleColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Minimize",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = titleColor
+                                )
+                            }
+                        }
+
+                        // Quick Actions: Reminder | Edit | Delete
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onSetReminder,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (design.hasReminder) titleColor.copy(alpha = 0.14f) else Color.Transparent)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Alarm,
+                                    contentDescription = "Set Reminder",
+                                    tint = titleColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onEdit,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit Note",
+                                    tint = titleColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete Note",
+                                    tint = Color(0xFFDC2626),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Spacious Full-Screen Reading Area
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Tag & Date Metadata Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = palette.tagBg
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tag,
+                                    contentDescription = null,
+                                    tint = palette.tagColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = design.cleanTag,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.tagColor,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "📅 ${dateFormat.format(note.date)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = subtleColor,
+                            fontFamily = fontFamily
+                        )
+                    }
+
+                    // Full Note Title
+                    Text(
+                        text = note.title,
+                        fontSize = titleFontSize,
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = (titleFontSize.value + 6f).sp,
+                        color = titleColor,
+                        fontFamily = fontFamily
+                    )
+
+                    // Reminder Banner (if active)
+                    if (design.hasReminder) {
+                        val reminderLabel = if (design.reminderDateMillis > 0L) {
+                            val remDateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(design.reminderDateMillis))
+                            val remTimeStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(design.reminderDateMillis))
+                            val freq = design.repeatMode.ifBlank { "One-Time" }
+                            if (freq == "One-Time") {
+                                "⏰ Reminder: $remDateStr at $remTimeStr (One-Time)"
+                            } else {
+                                "⏰ Reminder: $freq at $remTimeStr (From $remDateStr)"
+                            }
+                        } else {
+                            "⏰ Reminder Active"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = titleColor.copy(alpha = 0.12f),
+                            border = BorderStroke(0.5.dp, titleColor.copy(alpha = 0.3f)),
+                            modifier = Modifier.clickable { onSetReminder() }
                         ) {
                             Text(
                                 text = reminderLabel,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = titleColor,
-                                fontFamily = fontFamily
+                                fontFamily = fontFamily,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
+
+                    HorizontalDivider(color = palette.borderColor, thickness = 0.8.dp)
+
+                    // Full-height interactive formatted content (no nested scroll)
+                    if (note.content.isBlank()) {
+                        Text(
+                            text = "No details added yet. Tap Edit to start writing.",
+                            fontSize = 14.sp,
+                            color = subtleColor,
+                            fontFamily = fontFamily
+                        )
+                    } else {
+                        NoteContentFormatted(
+                            rawContent = note.content,
+                            bodyFontSize = bodyFontSize,
+                            bodyColor = bodyColor,
+                            fontFamily = fontFamily,
+                            scrollable = false,
+                            onToggleCheckbox = onToggleCheckbox
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(32.dp))
                 }
             }
         }
@@ -940,6 +1245,7 @@ fun AddEditNoteDialog(
     initialNote: SmartNote?,
     defaultTags: List<String>,
     dateFormat: SimpleDateFormat,
+    defaultDate: Date = Date(),
     onDismiss: () -> Unit,
     onSave: (title: String, content: String, encodedTag: String, date: Date) -> Unit
 ) {
@@ -962,7 +1268,7 @@ fun AddEditNoteDialog(
     var selectedTextColorIdx by remember { mutableIntStateOf(initialDesign.textColorIdx) }
     var selectedFontSizeIdx by remember { mutableIntStateOf(initialDesign.fontSizeIdx) }
 
-    var selectedDate by remember { mutableStateOf(initialNote?.date ?: Date()) }
+    var selectedDate by remember { mutableStateOf(initialNote?.date ?: defaultDate) }
     var dateText by remember { mutableStateOf(dateFormat.format(selectedDate)) }
 
     val initialReminderCal = remember(initialNote, initialDesign.reminderDateMillis) {
@@ -982,488 +1288,639 @@ fun AddEditNoteDialog(
     var isFlashAlert by remember { mutableStateOf(true) }
 
     val isCustomTag = selectedTag == "Custom"
+    var showDesignOptions by remember { mutableStateOf(false) }
+    var showOptionsDrawer by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = if (initialNote != null) "✏️ Edit Smart Note" else "📝 New Smart Note",
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = Color(0xFF002B49)
+    val activePalette = cardThemes.getOrElse(selectedThemeIdx) { cardThemes[0] }
+    val activeFontFamily = fontFamilies.getOrElse(selectedFontIdx) { fontFamilies[0] }.first
+    val activeTextColor = textColors.getOrElse(selectedTextColorIdx) { textColors[0] }.first
+    val isDarkEditor = activePalette.cardBg == Color(0xFF1E293B)
+    val editorBg = if (isDarkEditor) Color(0xFF0F172A) else activePalette.cardBg
+    val editorPrimaryText = if (activeTextColor != Color.Unspecified) activeTextColor else activePalette.defaultTitleColor
+    val editorBodyText = if (activeTextColor != Color.Unspecified) activeTextColor else if (isDarkEditor) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+    val editorHintText = if (isDarkEditor) Color(0xFF64748B) else Color(0xFF94A3B8)
+
+    fun saveNote() {
+        if (title.isBlank()) {
+            Toast.makeText(context, "Please enter a note title", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val baseTag = if (isCustomTag) customTag.trim().ifBlank { "General" } else selectedTag
+        var reminderMillisToSave = 0L
+
+        if (isReminderEnabled) {
+            val hour = reminderHourText.toIntOrNull() ?: 9
+            val minute = reminderMinuteText.toIntOrNull() ?: 0
+
+            var hour24 = hour % 12
+            if (reminderIsPm) hour24 += 12
+
+            val triggerCal = Calendar.getInstance().apply {
+                time = reminderDate
+                set(Calendar.HOUR_OF_DAY, hour24)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+
+            if (triggerCal.timeInMillis <= System.currentTimeMillis()) {
+                triggerCal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+
+            reminderMillisToSave = triggerCal.timeInMillis
+
+            val repeatHours = when (reminderRepeatMode) {
+                "1 Hour" -> 1
+                "6 Hours" -> 6
+                "12 Hours" -> 12
+                "Daily" -> 24
+                else -> 0
+            }
+
+            val idToUse = initialNote?.id ?: System.currentTimeMillis()
+            NoteReminderReceiver.scheduleReminder(
+                context = context,
+                noteId = idToUse,
+                noteTitle = title.trim(),
+                noteContent = content.trim(),
+                triggerTimeMillis = triggerCal.timeInMillis,
+                isFlashAlert = isFlashAlert,
+                repeatIntervalHours = repeatHours
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Title Field
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Note Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
+        }
 
-                // Format Shortcut Toolbar
-                Text("Format Shortcuts:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+        val finalEncodedTag = encodeNoteDesign(
+            baseTag,
+            selectedThemeIdx,
+            selectedFontIdx,
+            selectedTextColorIdx,
+            isReminderEnabled,
+            selectedFontSizeIdx,
+            reminderMillisToSave,
+            reminderRepeatMode
+        )
+
+        onSave(title.trim(), content.trim(), finalEncodedTag, selectedDate)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .imePadding(),
+            color = editorBg
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Sleek Full-Screen Editor Top Bar
+                Surface(
+                    color = if (isDarkEditor) Color(0xFF1E293B) else Color.White,
+                    shadowElevation = 2.dp
                 ) {
-                    FilterChip(
-                        selected = false,
-                        onClick = { contentValue = insertFormatPrefix(contentValue, "• ") },
-                        label = { Text("• Bullet", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { contentValue = insertFormatPrefix(contentValue, "▪ ") },
-                        label = { Text("▪ Square", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { contentValue = insertFormatPrefix(contentValue, "1. ") },
-                        label = { Text("1. Number", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { contentValue = insertFormatPrefix(contentValue, "☐ ") },
-                        label = { Text("☐ Checkbox", fontSize = 11.sp) }
-                    )
-                }
-
-                // Content Field
-                OutlinedTextField(
-                    value = contentValue,
-                    onValueChange = { newValue ->
-                        contentValue = handleNoteContentEnter(contentValue, newValue)
-                    },
-                    label = { Text("Note Details / Content") },
-                    minLines = 3,
-                    maxLines = 6,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-
-                // Tag Selector Row
-                Text("Select Tag / Category:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    (defaultTags + "Custom").forEach { tag ->
-                        val isSelected = selectedTag == tag
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedTag = tag },
-                            label = { Text(tag, fontSize = 12.sp) }
-                        )
-                    }
-                }
-
-                if (isCustomTag) {
-                    OutlinedTextField(
-                        value = customTag,
-                        onValueChange = { customTag = it },
-                        label = { Text("Specify Custom Tag") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-                }
-
-                HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
-
-                // --- 🎨 Optional Design & Theme Customizer (Collapsible) ---
-                var showDesignOptions by remember { mutableStateOf(false) }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showDesignOptions = !showDesignOptions }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (showDesignOptions) "🎨 Hide Theme & Font Customizer ▴" else "🎨 Customize Theme & Font (Optional) ▾",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1565C0)
-                    )
-                }
-
-                if (showDesignOptions) {
-                    Text("Note Text Size Choice (Minimise / Maximise):", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        fontSizesList.forEachIndexed { idx, sizeItem ->
-                            val isSelected = selectedFontSizeIdx == idx
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedFontSizeIdx = idx },
-                                label = { Text(sizeItem.second, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-
-                    Text("Card Background Theme:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        cardThemes.forEachIndexed { idx, theme ->
-                            val isSelected = selectedThemeIdx == idx
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedThemeIdx = idx },
-                                label = { Text(theme.name, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
-                            )
-                        }
-                    }
-
-                    Text("Font Style Choice:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        fontFamilies.forEachIndexed { idx, fontItem ->
-                            val isSelected = selectedFontIdx == idx
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedFontIdx = idx },
-                                label = { Text(fontItem.second, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-
-                    Text("Text Color Choice:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        textColors.forEachIndexed { idx, colorItem ->
-                            val isSelected = selectedTextColorIdx == idx
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedTextColorIdx = idx },
-                                label = { Text(colorItem.second, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
-
-                // Date Picker Field
-                OutlinedTextField(
-                    value = dateText,
-                    onValueChange = {},
-                    label = { Text("Note Date") },
-                    readOnly = true,
-                    trailingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.DateRange,
-                            contentDescription = "Select Date",
-                            modifier = Modifier.clickable {
-                                val calendar = Calendar.getInstance().apply { time = selectedDate }
-                                android.app.DatePickerDialog(
-                                    context,
-                                    { _, year, month, dayOfMonth ->
-                                        val selected = Calendar.getInstance().apply { set(year, month, dayOfMonth) }.time
-                                        selectedDate = selected
-                                        dateText = dateFormat.format(selected)
-                                    },
-                                    calendar.get(Calendar.YEAR),
-                                    calendar.get(Calendar.MONTH),
-                                    calendar.get(Calendar.DAY_OF_MONTH)
-                                ).show()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Cancel",
+                                    tint = editorPrimaryText,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                )
+                            Text(
+                                text = if (initialNote != null) "Edit Note" else "New Note",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = editorPrimaryText
+                            )
+                        }
 
-                HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
-
-                // --- ⏰ Reminder & Alarm Toggle Section ---
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { isReminderEnabled = !isReminderEnabled }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Alarm,
-                            contentDescription = "Alarm",
-                            tint = Color(0xFF1565C0),
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Set Alarm / Reminder",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF002B49)
-                        )
+                        Button(
+                            onClick = { saveNote() },
+                            enabled = title.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF1565C0),
+                                disabledContainerColor = Color(0xFFCBD5E1)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Save", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
                     }
-                    Switch(
-                        checked = isReminderEnabled,
-                        onCheckedChange = { isReminderEnabled = it }
-                    )
                 }
 
-                if (isReminderEnabled) {
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9)),
-                        modifier = Modifier.fillMaxWidth()
+                // Scrollable Main Writing Area (Slim Title + Spacious Vertical Content)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    // Slim Title Field (no bulky OutlinedTextField height)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        if (title.isEmpty()) {
+                            Text(
+                                text = "Note title",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = editorHintText,
+                                fontFamily = activeFontFamily
+                            )
+                        }
+                        BasicTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = editorPrimaryText,
+                                fontFamily = activeFontFamily
+                            ),
+                            cursorBrush = SolidColor(Color(0xFF1565C0)),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = activePalette.borderColor.copy(alpha = 0.8f),
+                        thickness = 1.dp,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+
+                    // Spacious Vertical Content Editor
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 280.dp)
+                            .padding(top = 4.dp)
+                    ) {
+                        if (content.isEmpty()) {
+                            Text(
+                                text = "Write your note here…",
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                                color = editorHintText,
+                                fontFamily = activeFontFamily
+                            )
+                        }
+                        BasicTextField(
+                            value = contentValue,
+                            onValueChange = { newValue ->
+                                contentValue = handleNoteContentEnter(contentValue, newValue)
+                            },
+                            textStyle = TextStyle(
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                                color = editorBodyText,
+                                fontFamily = activeFontFamily
+                            ),
+                            cursorBrush = SolidColor(Color(0xFF1565C0)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 280.dp)
+                        )
+                    }
+                }
+
+                // Collapsible Options Drawer (Tag, Theme & Font, Date, Reminder)
+                if (showOptionsDrawer) {
+                    Surface(
+                        color = if (isDarkEditor) Color(0xFF1E293B) else Color(0xFFF8FAFC),
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(0.5.dp, Color(0xFFCBD5E1))
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("⚡ Instant Test Alarms:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        val triggerTime = System.currentTimeMillis() + 10000L
-                                        NoteReminderReceiver.scheduleReminder(
-                                            context = context,
-                                            noteId = initialNote?.id ?: System.currentTimeMillis(),
-                                            noteTitle = title.ifBlank { "Smart Note" },
-                                            noteContent = content.ifBlank { "Reminder" },
-                                            triggerTimeMillis = triggerTime,
-                                            isFlashAlert = isFlashAlert,
-                                            repeatIntervalHours = 0
-                                        )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
-                                ) {
-                                    Text("⚡ 10s Test", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-
-                                Button(
-                                    onClick = {
-                                        val triggerTime = System.currentTimeMillis() + 60000L
-                                        NoteReminderReceiver.scheduleReminder(
-                                            context = context,
-                                            noteId = initialNote?.id ?: System.currentTimeMillis(),
-                                            noteTitle = title.ifBlank { "Smart Note" },
-                                            noteContent = content.ifBlank { "Reminder" },
-                                            triggerTimeMillis = triggerTime,
-                                            isFlashAlert = isFlashAlert,
-                                            repeatIntervalHours = 0
-                                        )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
-                                ) {
-                                    Text("⏱️ 1 Min Test", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-                            }
-
-                            Text("Reminder Date", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                            OutlinedButton(
-                                onClick = {
-                                    val cal = Calendar.getInstance().apply { time = reminderDate }
-                                    android.app.DatePickerDialog(
-                                        context,
-                                        { _, year, month, dayOfMonth ->
-                                            reminderDate = Calendar.getInstance().apply { set(year, month, dayOfMonth) }.time
-                                        },
-                                        cal.get(Calendar.YEAR),
-                                        cal.get(Calendar.MONTH),
-                                        cal.get(Calendar.DAY_OF_MONTH)
-                                    ).show()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Icon(Icons.Default.DateRange, contentDescription = "Select Reminder Date", modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Date: ${dateFormat.format(reminderDate)}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-
-                            Text("Alarm Time (Hour : Min)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = reminderHourText,
-                                    onValueChange = { reminderHourText = it },
-                                    label = { Text("Hour") },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-
-                                Text(":", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-
-                                OutlinedTextField(
-                                    value = reminderMinuteText,
-                                    onValueChange = { reminderMinuteText = it },
-                                    label = { Text("Min") },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-
-                                FilterChip(
-                                    selected = reminderIsPm,
-                                    onClick = { reminderIsPm = !reminderIsPm },
-                                    label = { Text(if (reminderIsPm) "PM" else "AM", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
-                                )
-                            }
-
-                            Text("Repeat Interval", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-                            val intervals = listOf("One-Time", "1 Hour", "6 Hours", "12 Hours", "Daily")
+                            // Tag Selector Row
+                            Text("Tag / Category", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                intervals.forEach { mode ->
+                                (defaultTags + "Custom").forEach { tag ->
+                                    val isSelected = selectedTag == tag
                                     FilterChip(
-                                        selected = reminderRepeatMode == mode,
-                                        onClick = { reminderRepeatMode = mode },
-                                        label = { Text(mode, fontSize = 10.sp) }
+                                        selected = isSelected,
+                                        onClick = { selectedTag = tag },
+                                        label = { Text(tag, fontSize = 11.sp) }
                                     )
                                 }
                             }
-                            Text(
-                                text = formatReminderScheduleSummary(
-                                    date = reminderDate,
-                                    hourText = reminderHourText,
-                                    minuteText = reminderMinuteText,
-                                    isPm = reminderIsPm,
-                                    repeatMode = reminderRepeatMode
-                                ),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFF0D47A1)
-                            )
+
+                            if (isCustomTag) {
+                                OutlinedTextField(
+                                    value = customTag,
+                                    onValueChange = { customTag = it },
+                                    label = { Text("Specify Custom Tag", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                            }
+
+                            HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
+
+                            // Optional Design & Theme Customizer (Collapsible)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showDesignOptions = !showDesignOptions }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (showDesignOptions) "🎨 Hide Theme & Font ▴" else "🎨 Theme & Font (Optional) ▾",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF1565C0)
+                                )
+                            }
+
+                            if (showDesignOptions) {
+                                Text("Note Text Size:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    fontSizesList.forEachIndexed { idx, sizeItem ->
+                                        FilterChip(
+                                            selected = selectedFontSizeIdx == idx,
+                                            onClick = { selectedFontSizeIdx = idx },
+                                            label = { Text(sizeItem.second, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+
+                                Text("Card Background Theme:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    cardThemes.forEachIndexed { idx, theme ->
+                                        val isSelected = selectedThemeIdx == idx
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { selectedThemeIdx = idx },
+                                            label = { Text(theme.name, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
+                                        )
+                                    }
+                                }
+
+                                Text("Font Style:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    fontFamilies.forEachIndexed { idx, fontItem ->
+                                        FilterChip(
+                                            selected = selectedFontIdx == idx,
+                                            onClick = { selectedFontIdx = idx },
+                                            label = { Text(fontItem.second, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+
+                                Text("Text Color:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    textColors.forEachIndexed { idx, colorItem ->
+                                        FilterChip(
+                                            selected = selectedTextColorIdx == idx,
+                                            onClick = { selectedTextColorIdx = idx },
+                                            label = { Text(colorItem.second, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
+
+                            // Note Date Selector
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val calendar = Calendar.getInstance().apply { time = selectedDate }
+                                        android.app.DatePickerDialog(
+                                            context,
+                                            { _, year, month, dayOfMonth ->
+                                                val selected = Calendar.getInstance().apply { set(year, month, dayOfMonth) }.time
+                                                selectedDate = selected
+                                                dateText = dateFormat.format(selected)
+                                            },
+                                            calendar.get(Calendar.YEAR),
+                                            calendar.get(Calendar.MONTH),
+                                            calendar.get(Calendar.DAY_OF_MONTH)
+                                        ).show()
+                                    }
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.CalendarToday, contentDescription = null, tint = Color(0xFF1565C0), modifier = Modifier.size(16.dp))
+                                    Text("Note Date", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (isDarkEditor) Color.White else Color(0xFF002B49))
+                                }
+                                Text(dateText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1565C0))
+                            }
+
+                            HorizontalDivider(color = Color.LightGray.copy(alpha = 0.5f))
+
+                            // Reminder & Alarm Toggle Section
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { isReminderEnabled = !isReminderEnabled }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Alarm,
+                                        contentDescription = "Alarm",
+                                        tint = Color(0xFF1565C0),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Set Alarm / Reminder",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isDarkEditor) Color.White else Color(0xFF002B49)
+                                    )
+                                }
+                                Switch(
+                                    checked = isReminderEnabled,
+                                    onCheckedChange = { isReminderEnabled = it }
+                                )
+                            }
+
+                            if (isReminderEnabled) {
+                                Card(
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F5F9)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("⚡ Instant Test Alarms:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    val triggerTime = System.currentTimeMillis() + 10000L
+                                                    NoteReminderReceiver.scheduleReminder(
+                                                        context = context,
+                                                        noteId = initialNote?.id ?: System.currentTimeMillis(),
+                                                        noteTitle = title.ifBlank { "Smart Note" },
+                                                        noteContent = content.ifBlank { "Reminder" },
+                                                        triggerTimeMillis = triggerTime,
+                                                        isFlashAlert = isFlashAlert,
+                                                        repeatIntervalHours = 0
+                                                    )
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("⚡ 10s Test", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                            }
+
+                                            Button(
+                                                onClick = {
+                                                    val triggerTime = System.currentTimeMillis() + 60000L
+                                                    NoteReminderReceiver.scheduleReminder(
+                                                        context = context,
+                                                        noteId = initialNote?.id ?: System.currentTimeMillis(),
+                                                        noteTitle = title.ifBlank { "Smart Note" },
+                                                        noteContent = content.ifBlank { "Reminder" },
+                                                        triggerTimeMillis = triggerTime,
+                                                        isFlashAlert = isFlashAlert,
+                                                        repeatIntervalHours = 0
+                                                    )
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("⏱️ 1 Min Test", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+
+                                        Text("Reminder Date", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+                                        OutlinedButton(
+                                            onClick = {
+                                                val cal = Calendar.getInstance().apply { time = reminderDate }
+                                                android.app.DatePickerDialog(
+                                                    context,
+                                                    { _, year, month, dayOfMonth ->
+                                                        reminderDate = Calendar.getInstance().apply { set(year, month, dayOfMonth) }.time
+                                                    },
+                                                    cal.get(Calendar.YEAR),
+                                                    cal.get(Calendar.MONTH),
+                                                    cal.get(Calendar.DAY_OF_MONTH)
+                                                ).show()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Icon(Icons.Default.DateRange, contentDescription = "Select Reminder Date", modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Date: ${dateFormat.format(reminderDate)}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+
+                                        Text("Alarm Time (Hour : Min)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = reminderHourText,
+                                                onValueChange = { reminderHourText = it },
+                                                label = { Text("Hour") },
+                                                modifier = Modifier.weight(1f),
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                shape = RoundedCornerShape(6.dp)
+                                            )
+
+                                            Text(":", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+
+                                            OutlinedTextField(
+                                                value = reminderMinuteText,
+                                                onValueChange = { reminderMinuteText = it },
+                                                label = { Text("Min") },
+                                                modifier = Modifier.weight(1f),
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                shape = RoundedCornerShape(6.dp)
+                                            )
+
+                                            FilterChip(
+                                                selected = reminderIsPm,
+                                                onClick = { reminderIsPm = !reminderIsPm },
+                                                label = { Text(if (reminderIsPm) "PM" else "AM", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                                            )
+                                        }
+
+                                        Text("Repeat Interval", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
+                                        val intervals = listOf("One-Time", "1 Hour", "6 Hours", "12 Hours", "Daily")
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            intervals.forEach { mode ->
+                                                FilterChip(
+                                                    selected = reminderRepeatMode == mode,
+                                                    onClick = { reminderRepeatMode = mode },
+                                                    label = { Text(mode, fontSize = 10.sp) }
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = formatReminderScheduleSummary(
+                                                date = reminderDate,
+                                                hourText = reminderHourText,
+                                                minuteText = reminderMinuteText,
+                                                isPm = reminderIsPm,
+                                                repeatMode = reminderRepeatMode
+                                            ),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF0D47A1)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (title.isBlank()) {
-                        Toast.makeText(context, "Please enter a note title", Toast.LENGTH_SHORT).show()
-                        return@Button
-                    }
-                    val baseTag = if (isCustomTag) customTag.trim().ifBlank { "General" } else selectedTag
-                    var reminderMillisToSave = 0L
 
-                    if (isReminderEnabled) {
-                        val hour = reminderHourText.toIntOrNull() ?: 9
-                        val minute = reminderMinuteText.toIntOrNull() ?: 0
+                // Bottom Formatting & Options Toolbar (always easy to reach with one thumb)
+                Surface(
+                    color = if (isDarkEditor) Color(0xFF1E293B) else Color.White,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(0.5.dp, Color(0xFFE2E8F0))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { contentValue = insertFormatPrefix(contentValue, "• ") },
+                            label = { Text("• Bullet", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { contentValue = insertFormatPrefix(contentValue, "▪ ") },
+                            label = { Text("▪ Square", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { contentValue = insertFormatPrefix(contentValue, "1. ") },
+                            label = { Text("1. List", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { contentValue = insertFormatPrefix(contentValue, "☐ ") },
+                            label = { Text("☐ Task", fontSize = 11.sp) }
+                        )
 
-                        var hour24 = hour % 12
-                        if (reminderIsPm) hour24 += 12
+                        Spacer(modifier = Modifier.width(2.dp))
 
-                        val triggerCal = Calendar.getInstance().apply {
-                            time = reminderDate
-                            set(Calendar.HOUR_OF_DAY, hour24)
-                            set(Calendar.MINUTE, minute)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }
-
-                        if (triggerCal.timeInMillis <= System.currentTimeMillis()) {
-                            triggerCal.add(Calendar.DAY_OF_YEAR, 1)
-                        }
-
-                        reminderMillisToSave = triggerCal.timeInMillis
-
-                        val repeatHours = when (reminderRepeatMode) {
-                            "1 Hour" -> 1
-                            "6 Hours" -> 6
-                            "12 Hours" -> 12
-                            "Daily" -> 24
-                            else -> 0
-                        }
-
-                        val idToUse = initialNote?.id ?: System.currentTimeMillis()
-                        NoteReminderReceiver.scheduleReminder(
-                            context = context,
-                            noteId = idToUse,
-                            noteTitle = title.trim(),
-                            noteContent = content.trim(),
-                            triggerTimeMillis = triggerCal.timeInMillis,
-                            isFlashAlert = isFlashAlert,
-                            repeatIntervalHours = repeatHours
+                        FilterChip(
+                            selected = showOptionsDrawer,
+                            onClick = { showOptionsDrawer = !showOptionsDrawer },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Palette,
+                                    contentDescription = "Style & Options",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (showOptionsDrawer) "Hide Options" else "Tag • Theme • Alarm",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         )
                     }
-
-                    val finalEncodedTag = encodeNoteDesign(
-                        baseTag,
-                        selectedThemeIdx,
-                        selectedFontIdx,
-                        selectedTextColorIdx,
-                        isReminderEnabled,
-                        selectedFontSizeIdx,
-                        reminderMillisToSave,
-                        reminderRepeatMode
-                    )
-
-                    onSave(title.trim(), content.trim(), finalEncodedTag, selectedDate)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
-                shape = RoundedCornerShape(10.dp),
-                enabled = title.isNotBlank()
-            ) {
-                Text("Save & Sync", color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color.Gray)
+                }
             }
         }
-    )
+    }
 }
 
 private fun normalizeCheckboxesForEditor(rawContent: String): String {

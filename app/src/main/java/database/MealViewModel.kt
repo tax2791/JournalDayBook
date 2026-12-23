@@ -124,14 +124,39 @@ class MealViewModel(private val mealDao: MealDao) : ViewModel() {
 
     fun deleteMember(member: Member) {
         viewModelScope.launch {
-            mealDao.deleteMeals1ByMemberName(member.name)
-            mealDao.deleteMealsByMemberName(member.name)
-            mealDao.deleteDepositsByMemberName(member.name)
-            member.accountName?.let { accName ->
-                if (accName.isNotBlank() && accName != member.name) {
-                    mealDao.deleteMeals1ByMemberName(accName)
-                    mealDao.deleteMealsByMemberName(accName)
-                    mealDao.deleteDepositsByMemberName(accName)
+            if (member.type == "Group Member") {
+                val memberGroup = member.accountName?.trim()?.takeIf { it.isNotEmpty() } ?: "Default Group"
+                val hasOtherSameNameInSameGroup =
+                    mealDao.countGroupMembersInSameGroupExcluding(member.name, memberGroup, member.id) > 0
+                if (!hasOtherSameNameInSameGroup) {
+                    mealDao.deleteGroupTransactionsByGroupAndMemberName(memberGroup, member.name)
+                }
+
+                // Only remove legacy meal1/meal/deposit entries if no other Group Member or Personal Account shares this name
+                val hasOtherGroupMemberWithSameName =
+                    mealDao.countMembersByNameAndTypeExcluding(member.name, "Group Member", member.id) > 0
+                val hasPersonalAccountWithSameName =
+                    mealDao.countMembersByNameAndTypeExcluding(member.name, "Personal Account", member.id) > 0
+                if (!hasOtherGroupMemberWithSameName && !hasPersonalAccountWithSameName) {
+                    mealDao.deleteMeals1ByMemberName(member.name)
+                    mealDao.deleteMealsByMemberName(member.name)
+                    mealDao.deleteDepositsByMemberName(member.name)
+                }
+            } else {
+                // Personal Account deletion
+                val hasOtherPersonalWithSameName =
+                    mealDao.countMembersByNameAndTypeExcluding(member.name, "Personal Account", member.id) > 0
+                if (!hasOtherPersonalWithSameName) {
+                    mealDao.deleteMeals1ByMemberName(member.name)
+                    mealDao.deleteMealsByMemberName(member.name)
+                    mealDao.deleteDepositsByMemberName(member.name)
+                }
+                member.accountName?.let { accName ->
+                    if (accName.isNotBlank() && accName != member.name) {
+                        mealDao.deleteMeals1ByMemberName(accName)
+                        mealDao.deleteMealsByMemberName(accName)
+                        mealDao.deleteDepositsByMemberName(accName)
+                    }
                 }
             }
             mealDao.deleteMember(member)

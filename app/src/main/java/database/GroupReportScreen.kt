@@ -80,6 +80,7 @@ fun calculateGroupMemberReports(
     }
 
     val activeMemberNames = activeMembers.map { it.name }.toSet()
+    val memberCountByName = activeMembers.groupingBy { it.name }.eachCount()
     val entries = mutableListOf<NormalizedGroupEntry>()
 
     allGroupTransactions.forEach { tx ->
@@ -125,7 +126,7 @@ fun calculateGroupMemberReports(
     }
 
     legacyMeals.forEach { meal ->
-        if (meal.name in activeMemberNames) {
+        if (meal.name in activeMemberNames && memberCountByName[meal.name] == 1) {
             val member = activeMembers.firstOrNull { it.name == meal.name }
             val gKey = if (member != null) groupKeyForMember(member) else "ALL"
             val isTransferOut = meal.item.equals("Transfer Out", ignoreCase = true)
@@ -190,10 +191,10 @@ fun calculateGroupMemberReports(
         }
     }
 
-    fun computeTransferNet(memberName: String, startMs: Long, endMs: Long): Double {
+    fun computeTransferNet(memberName: String, groupKey: String, startMs: Long, endMs: Long): Double {
         var net = 0.0
         entries.forEach { e ->
-            if (e.isTransfer && e.date.time >= startMs && e.date.time < endMs) {
+            if (e.isTransfer && e.groupKey == groupKey && e.date.time >= startMs && e.date.time < endMs) {
                 if (e.memberName == memberName) net += e.amount
                 if (e.receiverName == memberName) net -= e.amount
             }
@@ -209,9 +210,9 @@ fun calculateGroupMemberReports(
             .filter { it.isExpenditure && it.groupKey == gKey && it.date.time < fromDateObj.time }
             .sumOf { it.amount }
         val priorMemberCredit = entries
-            .filter { !it.isTransfer && it.memberName == member.name && it.date.time < fromDateObj.time }
+            .filter { !it.isTransfer && it.groupKey == gKey && it.memberName == member.name && it.date.time < fromDateObj.time }
             .sumOf { it.amount }
-        val priorTransferNet = computeTransferNet(member.name, Long.MIN_VALUE, fromDateObj.time)
+        val priorTransferNet = computeTransferNet(member.name, gKey, Long.MIN_VALUE, fromDateObj.time)
 
         val baseOpeningBalance = if (member.joinDate != null && member.joinDate.time > toDateObj.time) {
             0.0
@@ -225,9 +226,9 @@ fun calculateGroupMemberReports(
             .filter { it.isExpenditure && it.groupKey == gKey && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time }
             .sumOf { it.amount }
         val periodMemberCredit = entries
-            .filter { !it.isTransfer && it.memberName == member.name && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time }
+            .filter { !it.isTransfer && it.groupKey == gKey && it.memberName == member.name && it.date.time >= fromDateObj.time && it.date.time <= toDateObj.time }
             .sumOf { it.amount }
-        val periodTransferNet = computeTransferNet(member.name, fromDateObj.time, toDateObj.time + 1L)
+        val periodTransferNet = computeTransferNet(member.name, gKey, fromDateObj.time, toDateObj.time + 1L)
 
         val dividedShare = periodGroupExp / groupSize.toDouble()
         val closingBalance = effectiveOpening + periodMemberCredit - dividedShare + periodTransferNet
@@ -280,30 +281,67 @@ fun GroupReportScreen(viewModel: MealViewModel) {
         }.time
     }
 
-    // Active members filtered specifically for Group Members
-    val activeMembers = remember(allMembers, fromDateObj, toDateObj) {
-        allMembers.filter { member ->
+    val allGroupMembers = remember(allMembers) {
+        allMembers.filter { it.type == "Group Member" }
+    }
+    val groupNames = remember(allGroupMembers) {
+        val names = allGroupMembers
+            .map { it.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } ?: "Default Group" }
+            .distinct()
+            .sorted()
+        listOf("All Groups") + names
+    }
+    var selectedGroup by remember { mutableStateOf("All Groups") }
+    LaunchedEffect(groupNames) {
+        if (selectedGroup !in groupNames) selectedGroup = "All Groups"
+    }
+
+    // Active members filtered strictly by date and selected Group
+    val activeMembers = remember(allGroupMembers, selectedGroup, fromDateObj, toDateObj) {
+        allGroupMembers.filter { member ->
             val jDate = member.joinDate
             val eDate = member.exitDate
             val isDateActive = (jDate == null || jDate.time <= toDateObj.time) && (eDate == null || eDate.time >= fromDateObj.time)
-            isDateActive && member.type == "Group Member"
+            val memberGroup = member.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } ?: "Default Group"
+            val isGroupMatch = selectedGroup == "All Groups" || memberGroup == selectedGroup
+            isDateActive && isGroupMatch
         }
     }
 
-    val reportDataList = remember(activeMembers, allGroupTransactions, allMeals, fromDateObj, toDateObj) {
+    // Transactions strictly scoped to selected Group
+    val groupScopedTransactions = remember(allGroupTransactions, selectedGroup) {
+        if (selectedGroup == "All Groups") {
+            allGroupTransactions
+        } else {
+            allGroupTransactions.filter { tx ->
+                tx.groupName.trim().ifEmpty { "Default Group" } == selectedGroup
+            }
+        }
+    }
+
+    // Avoid mixing legacy meal1 entries if the same name exists in multiple groups
+    val singleGroupLegacyMeals = remember(allMeals, allGroupMembers, activeMembers) {
+        val nameGroupCounts = allGroupMembers
+            .groupBy { it.name }
+            .mapValues { (_, list) ->
+                list.map { it.accountName?.trim()?.takeIf { g -> g.isNotEmpty() } ?: "Default Group" }.distinct().size
+            }
+        val activeNames = activeMembers.map { it.name }.toSet()
+        allMeals.filter { meal -> meal.name in activeNames && (nameGroupCounts[meal.name] ?: 0) == 1 }
+    }
+
+    val reportDataList = remember(activeMembers, groupScopedTransactions, singleGroupLegacyMeals, fromDateObj, toDateObj) {
         calculateGroupMemberReports(
             activeMembers = activeMembers,
-            allGroupTransactions = allGroupTransactions,
-            legacyMeals = allMeals,
+            allGroupTransactions = groupScopedTransactions,
+            legacyMeals = singleGroupLegacyMeals,
             fromDateObj = fromDateObj,
             toDateObj = toDateObj
         )
     }
 
-    val combinedGroupMeals = remember(allMeals, allGroupTransactions, activeMembers) {
-        val activeNames = activeMembers.map { it.name }.toSet()
-        val legacyGroupMeals = allMeals.filter { it.name in activeNames }
-        val newGroupMeals = allGroupTransactions.flatMap { tx ->
+    val combinedGroupMeals = remember(singleGroupLegacyMeals, groupScopedTransactions) {
+        val newGroupMeals = groupScopedTransactions.flatMap { tx ->
             when (tx.transactionType) {
                 "TRANSFER" -> listOf(
                     Meal1(
@@ -338,7 +376,7 @@ fun GroupReportScreen(viewModel: MealViewModel) {
                 )
             }
         }
-        legacyGroupMeals + newGroupMeals
+        singleGroupLegacyMeals + newGroupMeals
     }
 
     val relatedTransactions = remember(combinedGroupMeals, fromDateObj, toDateObj) {
@@ -451,6 +489,25 @@ fun GroupReportScreen(viewModel: MealViewModel) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
+                    // Group Selector Chips (when 2+ groups exist)
+                    if (groupNames.size > 2) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            groupNames.forEach { gName ->
+                                FilterChip(
+                                    selected = selectedGroup == gName,
+                                    onClick = { selectedGroup = gName },
+                                    label = { Text(gName, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+
                     // Date Filter Selection
                     Row(
                         modifier = Modifier.fillMaxWidth(),
