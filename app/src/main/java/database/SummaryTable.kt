@@ -8,6 +8,12 @@ import android.app.DatePickerDialog
 import android.os.Build
 import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -85,6 +91,7 @@ import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.DriveBackupManager
 import com.vanpra.composematerialdialogs.MaterialDialog
 import com.vanpra.composematerialdialogs.MaterialDialogState
+import com.vanpra.composematerialdialogs.datetime.date.DatePickerDefaults
 import com.vanpra.composematerialdialogs.datetime.date.datepicker
 import com.vanpra.composematerialdialogs.rememberMaterialDialogState
 import java.text.DecimalFormat
@@ -743,9 +750,13 @@ private fun FilterControls(
     quickDateDialogState: MaterialDialogState,
     onResetDates: () -> Unit
 ) {
+    var isSearchExpanded by remember { mutableStateOf(false) }
+    val showSearchBar = isSearchExpanded || searchQuery.isNotEmpty()
+    val isSingleDateSelected = fromDate.isNotEmpty() && fromDate == toDate
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         // Quick Date Filter Tabs: Day | Week | Month | Year | All
         Row(
@@ -756,14 +767,14 @@ private fun FilterControls(
                 val isSelected = activeDateTab == tab
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) Color(0xFF1565C0) else Color(0xFFE3F2FD),
+                    color = if (isSelected) Color(0xFF1D4ED8) else Color(0xFFEFF6FF),
                     border = BorderStroke(
-                        width = if (isSelected) 1.dp else 0.5.dp,
-                        color = if (isSelected) Color(0xFF0D47A1) else Color(0xFF90CAF9)
+                        width = if (isSelected) 1.dp else 0.7.dp,
+                        color = if (isSelected) Color(0xFF1E3A8A) else Color(0xFF93C5FD)
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(32.dp)
+                        .height(30.dp)
                         .clickable { onSelectDateTab(tab) }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -771,86 +782,239 @@ private fun FilterControls(
                             text = tab.label,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isSelected) Color.White else Color(0xFF0D47A1)
+                            color = if (isSelected) Color.White else Color(0xFF1E3A8A)
                         )
                     }
                 }
             }
         }
 
-        // Date Pickers & Reset Row (Slim 32dp Chips)
+        // Compact Colorful Calendar Chips + Search Icon + Reset Row (30dp height)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // From Date Chip
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFFE8F5E9),
-                border = BorderStroke(0.5.dp, Color(0xFFA5D6A7)),
+                color = Color(0xFFECFDF5),
+                border = BorderStroke(1.dp, Color(0xFF34D399)),
                 modifier = Modifier
                     .weight(1f)
-                    .height(32.dp)
+                    .height(30.dp)
                     .clickable { fromDateDialogState.show() }
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 5.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = "From Date",
+                        modifier = Modifier.size(12.dp),
+                        tint = Color(0xFF047857)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = if (fromDate.isEmpty()) "From: Date" else "From: $fromDate",
-                        fontSize = 11.sp,
+                        text = if (fromDate.isEmpty()) "From" else fromDate,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1B5E20)
+                        color = Color(0xFF065F46),
+                        maxLines = 1
                     )
                 }
             }
 
+            // To Date Chip
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFFE8F5E9),
-                border = BorderStroke(0.5.dp, Color(0xFFA5D6A7)),
+                color = Color(0xFFF0FDF4),
+                border = BorderStroke(1.dp, Color(0xFF4ADE80)),
                 modifier = Modifier
                     .weight(1f)
-                    .height(32.dp)
+                    .height(30.dp)
                     .clickable { toDateDialogState.show() }
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 5.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = "To Date",
+                        modifier = Modifier.size(12.dp),
+                        tint = Color(0xFF15803D)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = if (toDate.isEmpty()) "To: Date" else "To: $toDate",
-                        fontSize = 11.sp,
+                        text = if (toDate.isEmpty()) "To" else toDate,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1B5E20)
+                        color = Color(0xFF166534),
+                        maxLines = 1
                     )
                 }
             }
 
+            // Quick Single-Date Calendar Button
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = Color(0xFFFFEBEE),
-                border = BorderStroke(0.5.dp, Color(0xFFEF9A9A)),
+                color = if (isSingleDateSelected) Color(0xFF1D4ED8) else Color(0xFFE0F2FE),
+                border = BorderStroke(1.dp, if (isSingleDateSelected) Color(0xFF1E3A8A) else Color(0xFF38BDF8)),
                 modifier = Modifier
-                    .height(32.dp)
+                    .height(30.dp)
+                    .clickable { quickDateDialogState.show() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DateRange,
+                        contentDescription = "Quick Date",
+                        modifier = Modifier.size(13.dp),
+                        tint = if (isSingleDateSelected) Color.White else Color(0xFF0369A1)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "Date",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSingleDateSelected) Color.White else Color(0xFF0369A1)
+                    )
+                }
+            }
+
+            // Search Magnifier Icon Button (toggles expandable search box)
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (showSearchBar) Color(0xFF1D4ED8) else Color(0xFFEDE9FE),
+                border = BorderStroke(1.dp, if (showSearchBar) Color(0xFF1E3A8A) else Color(0xFFA78BFA)),
+                modifier = Modifier
+                    .size(30.dp)
+                    .clickable {
+                        if (showSearchBar) {
+                            isSearchExpanded = false
+                            onSearchQueryChange("")
+                        } else {
+                            isSearchExpanded = true
+                        }
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (showSearchBar) Icons.Default.Clear else Icons.Default.Search,
+                        contentDescription = if (showSearchBar) "Close search" else "Open search",
+                        modifier = Modifier.size(16.dp),
+                        tint = if (showSearchBar) Color.White else Color(0xFF6D28D9)
+                    )
+                }
+            }
+
+            // Reset Button
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFFFF1F2),
+                border = BorderStroke(1.dp, Color(0xFFFB7185)),
+                modifier = Modifier
+                    .height(30.dp)
                     .clickable {
                         onResetDates()
                         onNamesSelected(setOf(ALL_OPTION))
                         onItemsSelected(setOf(ALL_OPTION))
                         onTypesSelected(setOf("Expenditure"))
                         onSearchQueryChange("")
+                        isSearchExpanded = false
                     }
             ) {
                 Box(
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Reset 🔄",
-                        fontSize = 11.sp,
+                        text = "Reset",
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFC62828)
+                        color = Color(0xFFBE123C)
                     )
                 }
             }
         }
 
-        // Multi-Select Dropdowns Row (Slim 36dp Pill Dropdowns)
+        // Expandable Search Text Box (opens smoothly when search icon is clicked)
+        AnimatedVisibility(
+            visible = showSearchBar,
+            enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color.White,
+                border = BorderStroke(1.2.dp, Color(0xFF6D28D9)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        modifier = Modifier.size(16.dp),
+                        tint = Color(0xFF6D28D9)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search name, category, remark, date, amount...",
+                                fontSize = 12.sp,
+                                color = Color(0xFF78909C),
+                                maxLines = 1
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 12.sp,
+                                color = Color(0xFF0F172A)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "Clear search",
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onSearchQueryChange("") },
+                            tint = Color(0xFF64748B)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Multi-Select Dropdowns Row (Slim 34dp Pill Dropdowns)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -878,108 +1042,6 @@ private fun FilterControls(
                 onValuesSelected = onTypesSelected,
                 modifier = Modifier.weight(1f)
             )
-        }
-
-        // Compact Search Box (left half) + Quick Date Calendar Picker (right half)
-        val isSingleDateSelected = fromDate.isNotEmpty() && fromDate == toDate
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, Color(0xFFB0BEC5)),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        modifier = Modifier.size(16.dp),
-                        tint = Color(0xFF455A64)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search...",
-                                fontSize = 12.sp,
-                                color = Color(0xFF78909C),
-                                maxLines = 1
-                            )
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                fontSize = 12.sp,
-                                color = Color(0xFF1C313A)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.Clear,
-                            contentDescription = "Clear search",
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { onSearchQueryChange("") },
-                            tint = Color(0xFF455A64)
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (isSingleDateSelected) Color(0xFF1565C0) else Color(0xFFE3F2FD),
-                border = BorderStroke(
-                    width = if (isSingleDateSelected) 1.dp else 0.5.dp,
-                    color = if (isSingleDateSelected) Color(0xFF0D47A1) else Color(0xFF90CAF9)
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .clickable { quickDateDialogState.show() }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DateRange,
-                        contentDescription = "Pick Date",
-                        modifier = Modifier.size(16.dp),
-                        tint = if (isSingleDateSelected) Color.White else Color(0xFF0D47A1)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isSingleDateSelected) fromDate else "Pick Date",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSingleDateSelected) Color.White else Color(0xFF0D47A1),
-                        maxLines = 1
-                    )
-                }
-            }
         }
     }
 }
@@ -1109,14 +1171,40 @@ fun DateDialog(
 ) {
     MaterialDialog(
         dialogState = dialogState,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.5.dp, Color(0xFF1D4ED8)),
+        elevation = 8.dp,
+        backgroundColor = Color.White,
         buttons = {
-            positiveButton("Ok")
-            negativeButton("Cancel")
+            positiveButton(
+                text = "Select",
+                textStyle = TextStyle(
+                    color = Color(0xFF1D4ED8),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            )
+            negativeButton(
+                text = "Cancel",
+                textStyle = TextStyle(
+                    color = Color(0xFF64748B),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+            )
         }
     ) {
         datepicker(
             initialDate = LocalDate.now(),
-            title = title
+            title = title,
+            colors = DatePickerDefaults.colors(
+                headerBackgroundColor = Color(0xFF0F2942),
+                headerTextColor = Color.White,
+                calendarHeaderTextColor = Color(0xFF1E3A8A),
+                dateActiveBackgroundColor = Color(0xFF1D4ED8),
+                dateActiveTextColor = Color.White,
+                dateInactiveTextColor = Color(0xFF1E293B)
+            )
         ) { date ->
             onDateSelected(date)
         }

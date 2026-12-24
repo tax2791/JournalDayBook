@@ -295,7 +295,7 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
                 for (purchase in purchases) {
                     Log.d(
                         "PlayBilling",
-                        "SUBS purchase products=${purchase.products} state=${purchase.purchaseState} ack=${purchase.isAcknowledged} orderId=${purchase.orderId}"
+                        "SUBS purchase products=${purchase.products} state=${purchase.purchaseState} ack=${purchase.isAcknowledged}"
                     )
                     if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
                         foundPurchased = true
@@ -319,7 +319,7 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
                 for (purchase in purchases) {
                     Log.d(
                         "PlayBilling",
-                        "INAPP purchase products=${purchase.products} state=${purchase.purchaseState} ack=${purchase.isAcknowledged} orderId=${purchase.orderId}"
+                        "INAPP purchase products=${purchase.products} state=${purchase.purchaseState} ack=${purchase.isAcknowledged}"
                     )
                     if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
                         foundPurchased = true

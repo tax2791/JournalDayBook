@@ -69,7 +69,7 @@ class NoteReminderReceiver : BroadcastReceiver() {
         val noteContent = intent.getStringExtra("noteContent") ?: "Time for your scheduled note reminder."
         val isFlashAlert = intent.getBooleanExtra("isFlashAlert", true)
 
-        Log.d("NoteReminder", "Alarm triggered for noteId=$noteId title=$noteTitle")
+        Log.d("NoteReminder", "Alarm triggered for noteId=$noteId")
 
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "smart_note_alarm_v3"

@@ -310,7 +310,7 @@ private fun loginUser(
 ) {
     val apiService = RetrofitInstance.api
     val loginRequest = LoginRequest(usernameInput, passwordInput)
-    Log.d("LoginCompose", "API call started with username: $usernameInput")
+    Log.d("LoginCompose", "API call started")
 
     apiService.loginUserWithJson(loginRequest).enqueue(object : Callback<LoginResponse> {
         override fun onResponse(call: Call<LoginResponse>, response: Response<LoginResponse>) {

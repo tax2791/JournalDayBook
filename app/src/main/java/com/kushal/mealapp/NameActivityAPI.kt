@@ -964,13 +964,10 @@ suspend fun retrieveNames2(
         )
 
         Log.d("API_CALL", "Response code: ${response.code()}")
-        Log.d("API_CALL", "Response body: ${response.body()}")
 
         if (response.isSuccessful) {
             val body = response.body()
             Log.d("API_CALL", "Success: ${body?.success}")
-            Log.d("API_CALL", "Message: ${body?.message}")
-            Log.d("API_CALL", "Data: ${body?.data}")
 
             if (body?.success == true && body.data != null) {
                 onSuccess(body.data)

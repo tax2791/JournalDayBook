@@ -21,14 +21,14 @@ class ChatViewModel(private val username: String) : ViewModel() {
         viewModelScope.launch {
             try {
                 val response = RetrofitInstance.api.getChats(username)
-                Log.d("ChatAPI", "Response: ${response.body()}")
+                Log.d("ChatAPI", "Response code: ${response.code()}")
 
                 if (response.isSuccessful && response.body() != null) {
                     val chatList = response.body()!!.data
                     // Filter chats for this logged-in user
                     _chatRecords.value = chatList.filter { it.username == username }
                 } else {
-                    Log.e("ChatAPI", "Failed: ${response.errorBody()?.string()}")
+                    Log.e("ChatAPI", "Failed with HTTP ${response.code()}")
                 }
             } catch (e: Exception) {
                 Log.e("ChatAPI", "Error fetching chats", e)

@@ -1,7 +1,6 @@
 package users
 
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
@@ -9,13 +8,8 @@ object RetrofitInstance {
 
     private const val BASE_URL = "https://www.legalcount.in/meal/"
 
-    private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
-    }
-
-    private val httpClient = OkHttpClient.Builder()
-        .addInterceptor(loggingInterceptor)
-        .build()
+    // Do not log HTTP requests/responses here because getUserDetailsGet sends token/email parameters
+    private val httpClient = OkHttpClient.Builder().build()
 
     val api: ApiService by lazy {
         Retrofit.Builder()
