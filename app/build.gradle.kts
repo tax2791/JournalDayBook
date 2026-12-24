@@ -155,6 +155,9 @@ dependencies {
     implementation(libs.com.google.firebase.firebase.firestore.ktx)
     implementation(libs.firebase.storage.ktx)
 
+    // Inside dependencies { ... } (managed by your Firebase BoM)
+    implementation(libs.firebase.appcheck.playintegrity)
+    debugImplementation(libs.firebase.appcheck.debug)
 
     // Import the BoM for Firebase
     // Firebase
