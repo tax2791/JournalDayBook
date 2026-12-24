@@ -243,7 +243,7 @@ fun CombinedReportsScreen(
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                         com.kushal.mealapp.SmartMathCalculationBoxShared(
                             mealViewModel = viewModel,
-                            title = "Free AI Math Expression Box",
+                            title = "Smart AI Calculator",
                             cardBg = Color(0xFFF3E5F5),
                             borderColor = Color(0xFFCE93D8),
                             accentColor = Color(0xFF6A1B9A),

@@ -1,8 +1,11 @@
 package database
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +18,10 @@ import com.kushal.mealapp.AutoSyncFlashOverlay
 class MealActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
 
         // Get MealDao instance from the database
@@ -85,7 +92,17 @@ class MealActivity : ComponentActivity() {
                     }
 
                     composable("entity") {
-                        EntityTable(viewModel = mealViewModel)
+                        EntityTable(
+                            viewModel = mealViewModel,
+                            initialTab = "ACCOUNT"
+                        )
+                    }
+
+                    composable("entity_group") {
+                        EntityTable(
+                            viewModel = mealViewModel,
+                            initialTab = "GROUP"
+                        )
                     }
 
                     composable("listwise") {
@@ -110,10 +127,22 @@ class MealActivity : ComponentActivity() {
                         GroupReportScreen(viewModel = mealViewModel)
                     }
 
+                    composable("member_form_group") {
+                        MemberForm(
+                            viewModel = mealViewModel,
+                            initialEntryType = "Group Member",
+                            onFormSubmitted = {
+                                if (navController.previousBackStackEntry != null) {
+                                    navController.popBackStack()
+                                }
+                            }
+                        )
+                    }
+
                     composable("group_expenses") {
                         GroupExpenseScreen(
                             viewModel = mealViewModel,
-                            onNavigateToAddMember = { navController.navigate("member_form") }
+                            onNavigateToAddMember = { navController.navigate("member_form_group") }
                         )
                     }
 

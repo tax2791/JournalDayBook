@@ -160,7 +160,6 @@ dependencies {
     debugImplementation(libs.firebase.appcheck.debug)
 
     // Import the BoM for Firebase
-    // Firebase
     implementation(libs.google.firebase.auth)
     implementation(libs.firebase.auth)
     implementation(libs.firebase.auth.ktx)

@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -611,24 +612,41 @@ fun SummaryTable(
                                     items = mealsForDate,
                                     key = { _, meal -> meal.id }
                                 ) { index, meal ->
+                                    val rowTint = if (selectedTheme.isDark) {
+                                        when (index % 3) {
+                                            0 -> dateRowBg
+                                            1 -> Color(0xFF1E293B)
+                                            else -> lerp(dateRowBg, Color(0xFF334155), 0.35f)
+                                        }
+                                    } else {
+                                        when (index % 3) {
+                                            0 -> dateRowBg
+                                            1 -> Color.White
+                                            else -> lerp(dateRowBg, dateHeaderBg, 0.48f)
+                                        }
+                                    }
+                                    val rowBorderColor = if (selectedTheme.isDark) {
+                                        when (index % 3) {
+                                            0 -> Color(0xFF475569).copy(alpha = 0.55f)
+                                            1 -> Color(0xFF60A5FA).copy(alpha = 0.38f)
+                                            else -> Color(0xFF94A3B8).copy(alpha = 0.42f)
+                                        }
+                                    } else {
+                                        when (index % 3) {
+                                            0 -> selectedTheme.accentColor.copy(alpha = 0.22f)
+                                            1 -> Color(0xFF3B82F6).copy(alpha = 0.24f)
+                                            else -> Color(0xFFEC4899).copy(alpha = 0.22f)
+                                        }
+                                    }
                                     Box(modifier = Modifier.animateItem()) {
                                         MealRow(
                                             meal = meal,
-                                            rowBackground = dateRowBg,
+                                            rowBackground = rowTint,
+                                            rowBorderColor = rowBorderColor,
                                             isDark = selectedTheme.isDark,
                                             onLongClick = { targetMeal ->
                                                 selectedMealForAction = targetMeal
                                             }
-                                        )
-                                    }
-                                    if (index < mealsForDate.lastIndex) {
-                                        Divider(
-                                            color = if (selectedTheme.isDark) {
-                                                Color(0xFF334155).copy(alpha = 0.55f)
-                                            } else {
-                                                dateHeaderBg.copy(alpha = 0.7f)
-                                            },
-                                            thickness = 0.6.dp
                                         )
                                     }
                                 }
@@ -1055,6 +1073,7 @@ private fun SummaryThemePickerDialog(
 private fun MealRow(
     meal: Meal1,
     rowBackground: Color,
+    rowBorderColor: Color = Color(0xFFE2E8F0),
     isDark: Boolean = false,
     onLongClick: (Meal1) -> Unit
 ) {
@@ -1088,16 +1107,20 @@ private fun MealRow(
         "-₹${formatCurrency(abs(signedAmount))}"
     }
     val animatedRowBg by animateColorAsState(rowBackground, tween(250), label = "mealRowBg")
+    val animatedBorder by animateColorAsState(rowBorderColor, tween(250), label = "mealRowBorder")
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(animatedRowBg)
+            .border(width = 0.9.dp, color = animatedBorder, shape = RoundedCornerShape(10.dp))
             .combinedClickable(
                 onClick = {},
                 onLongClick = { onLongClick(meal) }
             )
-            .padding(vertical = 8.dp, horizontal = 10.dp),
+            .padding(vertical = 8.dp, horizontal = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

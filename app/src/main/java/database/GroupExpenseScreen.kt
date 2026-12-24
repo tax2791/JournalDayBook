@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -258,39 +259,68 @@ fun GroupExpenseScreen(
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding(),
-        containerColor = Color(0xFFF1F5F9),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Group Expenses & Split",
-                            color = Color(0xFF0F172A),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                        Text(
-                            text = "Separate from Personal Accounts • Auto Split & Balance",
-                            fontSize = 11.sp,
-                            color = Color(0xFF64748B)
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { FloatingCalculatorState.show() }) {
-                        Text("🧮", fontSize = 19.sp)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFFDEFF6), Color(0xFFF6F5FF), Color(0xFFEAF4FF))
+                )
             )
+            .systemBarsPadding(),
+        containerColor = Color.Transparent,
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Group Expenses & Split",
+                        color = Color(0xFF0F172A),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        text = "Auto split, deposits & transfers",
+                        fontSize = 10.sp,
+                        color = Color(0xFF64748B)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFEEF2FF),
+                    border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
+                    modifier = Modifier.clickable { FloatingCalculatorState.show() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Calculate,
+                            contentDescription = "Open Calculator",
+                            tint = Color(0xFF4338CA),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Calc",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF4338CA)
+                        )
+                    }
+                }
+            }
         },
         bottomBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF1F5F9))
-                    .padding(vertical = 4.dp),
+                    .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
+                    .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 BannerAdView()
@@ -301,13 +331,13 @@ fun GroupExpenseScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (groupMembers.isEmpty()) {
                 item {
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                         modifier = Modifier.fillMaxWidth()
@@ -315,42 +345,43 @@ fun GroupExpenseScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
+                                .padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Group,
                                 contentDescription = null,
                                 tint = Color(0xFF1565C0),
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(38.dp)
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "No Group Members Yet",
-                                fontSize = 17.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF0F172A)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Add Group Members in Member Registration first so group expenses can be divided equally and deposits tracked.",
-                                fontSize = 12.sp,
+                                text = "Add Group Members first so expenses can be divided equally and deposits tracked.",
+                                fontSize = 11.sp,
                                 color = Color(0xFF64748B),
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = onNavigateToAddMember,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8)),
+                                modifier = Modifier.height(38.dp)
                             ) {
-                                Text("Add Group Member", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Add Group Member", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
                     }
                 }
             } else {
-                // Action Buttons Row: + Expense | + Deposit | ⇄ Transfer
+                // Sleek Compact Action Buttons Row: + Expense | + Deposit | ⇄ Transfer
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -360,47 +391,47 @@ fun GroupExpenseScreen(
                             onClick = { showExpenseDialog = true },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
-                            shape = RoundedCornerShape(12.dp),
+                                .height(38.dp),
+                            shape = RoundedCornerShape(11.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF57C00))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEA580C))
                         ) {
-                            Text("+ Expense", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("+ Expense", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
 
                         Button(
                             onClick = { showDepositDialog = true },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
-                            shape = RoundedCornerShape(12.dp),
+                                .height(38.dp),
+                            shape = RoundedCornerShape(11.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                         ) {
-                            Text("+ Deposit", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("+ Deposit", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
 
                         Button(
                             onClick = { showTransferDialog = true },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
-                            shape = RoundedCornerShape(12.dp),
+                                .height(38.dp),
+                            shape = RoundedCornerShape(11.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
                             enabled = scopedMembers.size >= 2
                         ) {
-                            Text("⇄ Transfer", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text("⇄ Transfer", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                 }
 
-                // Group Summary Card
+                // Sleek Compact Group Summary Card
                 item {
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -408,10 +439,10 @@ fun GroupExpenseScreen(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(Color(0xFF0F2942), Color(0xFF1565C0))
+                                        colors = listOf(Color(0xFF0F2942), Color(0xFF1D4ED8))
                                     )
                                 )
-                                .padding(16.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

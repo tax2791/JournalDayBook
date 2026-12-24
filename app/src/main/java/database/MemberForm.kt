@@ -5,6 +5,9 @@ import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +42,10 @@ import java.util.*
 @Composable
 fun MemberForm(
     viewModel: MealViewModel,
-    onFormSubmitted: () -> Unit = {}
+    onFormSubmitted: () -> Unit = {},
+    isEmbedded: Boolean = false,
+    onAccountCreated: ((type: String, name: String) -> Unit)? = null,
+    initialEntryType: String = "Personal Account"
 ) {
     val context = LocalContext.current
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
@@ -53,9 +60,9 @@ fun MemberForm(
         }
     }
 
-    // Form mode: "Group Member" or "Personal Account"
-    var entryType by remember { mutableStateOf("Group Member") }
-    val entryTypes = listOf("Group Member", "Personal Account")
+    // Form mode: "Personal Account" first for easy creation, then "Group Member"
+    var entryType by remember(initialEntryType) { mutableStateOf(initialEntryType) }
+    val entryTypes = listOf("Personal Account", "Group Member")
 
     // Common fields
     var name by remember { mutableStateOf("") }
@@ -103,40 +110,61 @@ fun MemberForm(
     val accentColor = if (entryType == "Group Member") Color(0xFF1976D2) else Color(0xFF7B1FA2)
     val headerBgColor = if (entryType == "Group Member") Color(0xFFE3F2FD) else Color(0xFFF3E5F5)
 
+    val cardBorderBrush = remember {
+        Brush.linearGradient(
+            listOf(Color(0xFFF9A8D4).copy(alpha = 0.7f), Color(0xFF93C5FD).copy(alpha = 0.7f))
+        )
+    }
+
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding(),
-        containerColor = Color(0xFFF4F6F9),
+        modifier = if (isEmbedded) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFFFDEFF6), Color(0xFFF6F5FF), Color(0xFFEAF4FF))
+                    )
+                )
+                .systemBarsPadding()
+        },
+        containerColor = if (isEmbedded) Color(0xFFF4F6F9) else Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = {
+            if (!isEmbedded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column {
                         Text(
-                            "Member & Account Registration",
-                            color = Color(0xFF002B49),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
+                            "Member & Account",
+                            color = Color(0xFF0F172A),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp
                         )
                         Text(
-                            "Add Group Members or Personal Accounts",
-                            fontSize = 12.sp,
-                            color = Color.Gray
+                            "Add Personal Accounts or Group Members",
+                            fontSize = 10.5.sp,
+                            color = Color(0xFF64748B)
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            )
+                }
+            }
         },
         bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFF4F6F9))
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                BannerAdView()
+            if (!isEmbedded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    BannerAdView()
+                }
             }
         }
     ) { paddingValues ->
@@ -145,41 +173,53 @@ fun MemberForm(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Mode Selector Pill Card
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            // Sleek Compact Mode Selector Pill Card
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, cardBorderBrush),
+                shadowElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     entryTypes.forEach { type ->
                         val isSelected = entryType == type
-                        val modeColor = if (type == "Group Member") Color(0xFF1976D2) else Color(0xFF7B1FA2)
+                        val modeColor = if (type == "Group Member") Color(0xFF2563EB) else Color(0xFF7C3AED)
+                        val tabBg by animateColorAsState(
+                            if (isSelected) modeColor else Color.Transparent,
+                            tween(180),
+                            label = "memberTabBg"
+                        )
+                        val tabFg by animateColorAsState(
+                            if (isSelected) Color.White else Color(0xFF475569),
+                            tween(180),
+                            label = "memberTabFg"
+                        )
 
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (isSelected) modeColor else Color.Transparent)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(tabBg)
                                 .clickable { entryType = type },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (type == "Group Member") "👥 Group Member" else "💳 Personal Account",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = if (isSelected) Color.White else Color(0xFF555555),
-                                textAlign = TextAlign.Center
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 11.5.sp,
+                                color = tabFg,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
                             )
                         }
                     }
@@ -187,53 +227,58 @@ fun MemberForm(
             }
 
             // Main Form Container Card
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, cardBorderBrush),
+                shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // Header Accent Banner
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Slim Gradient Header Strip
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(headerBgColor)
-                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    if (entryType == "Group Member") {
+                                        listOf(Color(0xFF1D4ED8), Color(0xFF0284C7))
+                                    } else {
+                                        listOf(Color(0xFF7C3AED), Color(0xFFDB2777))
+                                    }
+                                )
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
-                                    .background(accentColor),
+                                    .background(Color.White.copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = if (entryType == "Group Member") "👥" else "💳",
-                                    fontSize = 18.sp
+                                    fontSize = 14.sp
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (entryType == "Group Member") "Add Group Member" else "Add Personal Account",
-                                fontSize = 16.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = accentColor
+                                color = Color.White
                             )
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    // Form Fields Column
+                    // Compact Form Fields Column
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(horizontal = 11.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Limit Warning Banner Card
                         if (!isProUser && allMembers.size >= 10) {
@@ -464,6 +509,9 @@ fun MemberForm(
                                     Toast.LENGTH_SHORT
                                 ).show()
 
+                                val savedName = name.trim()
+                                val savedType = entryType
+
                                 name = ""
                                 groupName = ""
                                 openingBalance = ""
@@ -471,15 +519,16 @@ fun MemberForm(
                                 exitDate = null
 
                                 DriveBackupManager.syncAutomatically(context)
+                                onAccountCreated?.invoke(savedType, savedName)
                                 onFormSubmitted()
                             },
                             enabled = if (isLimitReached) true else isFormValid,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp),
+                                .height(46.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isLimitReached) MaterialTheme.colorScheme.error else accentColor
+                                containerColor = if (isLimitReached) MaterialTheme.colorScheme.error else if (entryType == "Group Member") Color(0xFF1D4ED8) else Color(0xFF7C3AED)
                             )
                         ) {
                             Text(

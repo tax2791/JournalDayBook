@@ -5,7 +5,16 @@ package database
 import android.annotation.SuppressLint
 import android.app.DatePickerDialog
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,10 +70,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -81,22 +93,36 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EntityTable(viewModel: MealViewModel) {
+fun EntityTable(
+    viewModel: MealViewModel,
+    initialTab: String = "ACCOUNT"
+) {
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
     var selectedMemberForAction by remember { mutableStateOf<Member?>(null) }
     var memberToEdit by remember { mutableStateOf<Member?>(null) }
     var memberToDelete by remember { mutableStateOf<Member?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    // "ACCOUNT" = Personal Accounts, "GROUP" = Group Members
+    var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     val context = LocalContext.current
 
-    val filteredMembers = remember(allMembers, searchQuery) {
+    val personalAccounts = remember(allMembers) {
+        allMembers.filter { it.type == "Personal Account" }
+    }
+    val groupMembers = remember(allMembers) {
+        allMembers.filter { it.type == "Group Member" }
+    }
+
+    val activeTabMembers = if (selectedTab == "ACCOUNT") personalAccounts else groupMembers
+
+    val filteredMembers = remember(activeTabMembers, searchQuery) {
         if (searchQuery.isBlank()) {
-            allMembers
+            activeTabMembers
         } else {
-            allMembers.filter { member ->
+            activeTabMembers.filter { member ->
                 member.name.contains(searchQuery, ignoreCase = true) ||
                         (member.accountName?.contains(searchQuery, ignoreCase = true) == true) ||
-                        member.type.contains(searchQuery, ignoreCase = true)
+                        (member.accountType?.contains(searchQuery, ignoreCase = true) == true)
             }
         }
     }
@@ -105,37 +131,52 @@ fun EntityTable(viewModel: MealViewModel) {
         filteredMembers.sumOf { it.openingBalance }
     }
 
+    val bgBrush = remember {
+        Brush.verticalGradient(
+            listOf(Color(0xFFFDEFF6), Color(0xFFF6F5FF), Color(0xFFEAF4FF))
+        )
+    }
+    val borderBrush = remember {
+        Brush.linearGradient(
+            listOf(Color(0xFFF9A8D4).copy(alpha = 0.7f), Color(0xFF93C5FD).copy(alpha = 0.7f))
+        )
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .background(bgBrush)
             .systemBarsPadding(),
-        containerColor = Color(0xFFF4F6F9),
+        containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Member & Entity Directory",
-                            color = Color(0xFF002B49),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                        Text(
-                            "${filteredMembers.size} Records (Tap for details, long press to edit / delete)",
-                            fontSize = 11.sp,
-                            color = Color.Gray
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        "Member & Entity Directory",
+                        color = Color(0xFF0F172A),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        "${filteredMembers.size} ${if (selectedTab == "ACCOUNT") "Personal Account" else "Group Member"}${if (filteredMembers.size == 1) "" else "s"} • Long press to edit / delete",
+                        fontSize = 10.sp,
+                        color = Color(0xFF64748B)
+                    )
+                }
+            }
         },
         bottomBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF4F6F9))
-                    .padding(vertical = 4.dp),
+                    .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
+                    .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 BannerAdView()
@@ -146,29 +187,94 @@ fun EntityTable(viewModel: MealViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Search Bar & Filter Controls
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
+            // Sleek 2-Tab Switcher: Account (Personal) | Group (Members)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, borderBrush),
+                shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp),
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val tabs = listOf(
+                        Triple("ACCOUNT", "💳 Account (${personalAccounts.size})", listOf(Color(0xFF7C3AED), Color(0xFFDB2777))),
+                        Triple("GROUP", "👥 Group (${groupMembers.size})", listOf(Color(0xFF1D4ED8), Color(0xFF0284C7)))
+                    )
+                    tabs.forEach { (key, label, colors) ->
+                        val isSelected = selectedTab == key
+                        val fg by animateColorAsState(
+                            targetValue = if (isSelected) Color.White else Color(0xFF334155),
+                            animationSpec = tween(180),
+                            label = "entityTabFg"
+                        )
+                        val pillBrush = remember(isSelected, colors) {
+                            if (isSelected) {
+                                Brush.horizontalGradient(colors)
+                            } else {
+                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(pillBrush)
+                                .clickable { selectedTab = key },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = fg,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Compact Search Bar
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, borderBrush),
+                shadowElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search by name, label or type...", fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = Color.Gray) },
+                        placeholder = {
+                            Text(
+                                if (selectedTab == "ACCOUNT") "Search personal account..." else "Search group member or group...",
+                                fontSize = 12.sp
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = Color(0xFF64748B),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
@@ -179,29 +285,53 @@ fun EntityTable(viewModel: MealViewModel) {
                             onClick = { searchQuery = "" },
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Clear")
+                            Text("Clear", fontSize = 11.sp)
                         }
                     }
                 }
             }
 
-            // Main Table Card Container
-            Card(
+            // Main Table Card Container with Animated Tab Transition
+            Surface(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, borderBrush),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    MemberTable(
-                        members = filteredMembers,
-                        totalBalance = totalBalance,
-                        onRowLongClick = { member ->
-                            selectedMemberForAction = member
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val direction = if (targetState == "GROUP") 1 else -1
+                        (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 8 * direction })
+                            .togetherWith(
+                                fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { -it / 8 * direction }
+                            )
+                    },
+                    label = "entityTabContent"
+                ) { tab ->
+                    val tabList = if (tab == "ACCOUNT") personalAccounts else groupMembers
+                    val tabFiltered = if (searchQuery.isBlank()) {
+                        tabList
+                    } else {
+                        tabList.filter { member ->
+                            member.name.contains(searchQuery, ignoreCase = true) ||
+                                    (member.accountName?.contains(searchQuery, ignoreCase = true) == true) ||
+                                    (member.accountType?.contains(searchQuery, ignoreCase = true) == true)
                         }
-                    )
+                    }
+                    val tabTotal = tabFiltered.sumOf { it.openingBalance }
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        MemberTable(
+                            members = tabFiltered,
+                            totalBalance = tabTotal,
+                            onRowLongClick = { member ->
+                                selectedMemberForAction = member
+                            }
+                        )
+                    }
                 }
             }
         }

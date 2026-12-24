@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Calculate
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.PersonAdd
@@ -49,6 +51,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.DriveBackupManager
@@ -82,6 +86,7 @@ fun ExpForm(
     val allMeals1 by viewModel.allMeals1.observeAsState(emptyList())
 
     var showNoMemberDialog by remember { mutableStateOf(false) }
+    var showQuickMemberDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(membersState) {
         if (membersState != null && personalAccounts.isEmpty()) {
@@ -291,17 +296,27 @@ fun ExpForm(
         else -> Icons.Default.ArrowDownward
     }
 
+    val expCardBorderBrush = remember {
+        Brush.linearGradient(
+            listOf(Color(0xFFF9A8D4).copy(alpha = 0.7f), Color(0xFF93C5FD).copy(alpha = 0.7f))
+        )
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFFDEFF6), Color(0xFFF6F5FF), Color(0xFFEAF4FF))
+                )
+            )
             .systemBarsPadding(),
-        containerColor = Color(0xFFF2F5F9),
+        containerColor = Color.Transparent,
         topBar = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF2F5F9))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -310,12 +325,12 @@ fun ExpForm(
                         text = "Transaction Entry",
                         color = Color(0xFF0F172A),
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         letterSpacing = (-0.2).sp
                     )
                     Text(
                         text = "Expenses, transfers & income",
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         color = Color(0xFF64748B)
                     )
                 }
@@ -327,7 +342,7 @@ fun ExpForm(
                     modifier = Modifier.clickable { FloatingCalculatorState.show() }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -335,11 +350,11 @@ fun ExpForm(
                             imageVector = Icons.Default.Calculate,
                             contentDescription = "Open Calculator",
                             tint = Color(0xFF4338CA),
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = "Calc",
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF4338CA)
                         )
@@ -351,7 +366,7 @@ fun ExpForm(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF2F5F9))
+                    .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
                     .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -364,14 +379,14 @@ fun ExpForm(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Compact Segmented Mode Switcher
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = Color.White,
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                border = BorderStroke(1.dp, expCardBorderBrush),
                 shadowElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -442,10 +457,10 @@ fun ExpForm(
 
             // Compact Main Form Card
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = Color.White,
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                shadowElevation = 3.dp,
+                border = BorderStroke(1.dp, expCardBorderBrush),
+                shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -456,7 +471,7 @@ fun ExpForm(
                             .background(
                                 Brush.horizontalGradient(listOf(gradientStart, gradientEnd))
                             )
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -519,8 +534,8 @@ fun ExpForm(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         // Missing Personal Account Warning Card
                         if (isMembersLoaded && personalAccounts.isEmpty()) {
@@ -619,6 +634,38 @@ fun ExpForm(
                                                 formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, member.name) }
                                                 expandedName = false
                                             }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Small "+ Add" button right below Personal Account box
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFF3E5F5),
+                                    border = BorderStroke(1.dp, Color(0xFFCE93D8)),
+                                    modifier = Modifier.clickable { showQuickMemberDialog = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add Personal Account or Group",
+                                            tint = Color(0xFF7B1FA2),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "Add",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF7B1FA2)
                                         )
                                     }
                                 }
@@ -846,6 +893,38 @@ fun ExpForm(
                                 }
                             }
 
+                            // Small "+ Add" button right below Account boxes
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFF3E5F5),
+                                    border = BorderStroke(1.dp, Color(0xFFCE93D8)),
+                                    modifier = Modifier.clickable { showQuickMemberDialog = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add Personal Account or Group",
+                                            tint = Color(0xFF7B1FA2),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "Add",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF7B1FA2)
+                                        )
+                                    }
+                                }
+                            }
+
                             CompactAmountInput(
                                 value = transferAmount,
                                 onValueChange = { transferAmount = it },
@@ -922,6 +1001,38 @@ fun ExpForm(
                                                 formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, member.name) }
                                                 expandedName = false
                                             }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Small "+ Add" button right below Personal Account box
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFF3E5F5),
+                                    border = BorderStroke(1.dp, Color(0xFFCE93D8)),
+                                    modifier = Modifier.clickable { showQuickMemberDialog = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add Personal Account or Group",
+                                            tint = Color(0xFF7B1FA2),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "Add",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF7B1FA2)
                                         )
                                     }
                                 }
@@ -1280,6 +1391,78 @@ fun ExpForm(
                                     color = if (isFormValid) Color.White else Color(0xFF64748B)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // In-place Quick Account / Group Creation Dialog right over ExpForm
+        if (showQuickMemberDialog) {
+            Dialog(
+                onDismissRequest = { showQuickMemberDialog = false },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = true
+                )
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFFF4F6F9),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.88f)
+                        .padding(horizontal = 10.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Add Account / Member",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Text(
+                                    text = "Returns directly to this entry form",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                            IconButton(
+                                onClick = { showQuickMemberDialog = false },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Close",
+                                    tint = Color(0xFF334155)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                        Box(modifier = Modifier.weight(1f)) {
+                            MemberForm(
+                                viewModel = viewModel,
+                                isEmbedded = true,
+                                onAccountCreated = { type, createdName ->
+                                    if (type == "Personal Account" && createdName.isNotBlank()) {
+                                        selectedName = createdName
+                                        formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, createdName) }
+                                    }
+                                },
+                                onFormSubmitted = {
+                                    showQuickMemberDialog = false
+                                }
+                            )
                         }
                     }
                 }

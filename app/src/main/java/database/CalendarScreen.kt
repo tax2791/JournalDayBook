@@ -212,54 +212,62 @@ fun CalendarScreen(
     val monthHeaderFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
     val selectedDateFormatter = remember { DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.getDefault()) }
 
-    Scaffold(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding(),
-        containerColor = Color(0xFFF2F5F9),
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFF2F5F9))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFFDEFF6), Color(0xFFF6F5FF), Color(0xFFEAF4FF))
+                )
+            )
+    ) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+            containerColor = Color.Transparent,
+            topBar = {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF2563EB)))
-                            ),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(
+                                    Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF2563EB)))
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Notes & Expense Calendar",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0F172A)
+                            )
+                            Text(
+                                text = "Tap any date for notes & transactions",
+                                fontSize = 10.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
                     }
-                    Column {
-                        Text(
-                            text = "Notes & Expense Calendar",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0F172A)
-                        )
-                        Text(
-                            text = "Tap any date to inspect notes & transactions",
-                            fontSize = 11.sp,
-                            color = Color(0xFF64748B)
-                        )
-                    }
-                }
 
                 // Jump to Today pill
                 val isViewingToday = displayedMonth == YearMonth.from(today) && selectedDate == today
@@ -286,7 +294,7 @@ fun CalendarScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF2F5F9))
+                    .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
                     .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -298,16 +306,21 @@ fun CalendarScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             // ==================== CALENDAR CARD ====================
             item {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    shadowElevation = 3.dp,
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.96f),
+                    border = BorderStroke(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(Color(0xFFF9A8D4).copy(alpha = 0.7f), Color(0xFF93C5FD).copy(alpha = 0.7f))
+                        )
+                    ),
+                    shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -318,8 +331,8 @@ fun CalendarScreen(
                                 .background(
                                     Brush.horizontalGradient(listOf(Color(0xFF0F2942), Color(0xFF0284C7)))
                                 )
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -390,7 +403,7 @@ fun CalendarScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
                         ) {
                             dayLabels.forEach { label ->
                                 Text(
@@ -779,16 +792,119 @@ fun CalendarScreen(
                             }
 
                             if (visibleMeals.isNotEmpty()) {
-                                Text(
-                                    text = "TRANSACTIONS (${visibleMeals.size})",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
-                                    color = Color(0xFFC2410C),
-                                    modifier = Modifier.padding(start = 4.dp, top = if (visibleNotes.isNotEmpty()) 4.dp else 0.dp)
+                                val dayNetTotal = visibleMeals.sumOf { m ->
+                                    val isIn = m.item.startsWith("Receipt", ignoreCase = true) ||
+                                        m.item.equals("Deposit", ignoreCase = true) ||
+                                        m.item.equals("Transfer In", ignoreCase = true)
+                                    val mag = abs(m.price)
+                                    if (isIn && m.price >= 0) mag else -mag
+                                }
+                                val isNetPositive = dayNetTotal >= 0.0
+                                val formattedSelectedDate = selectedDate.format(
+                                    DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.getDefault())
                                 )
-                                visibleMeals.forEach { meal ->
-                                    CalendarTransactionCard(meal = meal)
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color(0xFFF9A8D4).copy(alpha = 0.65f),
+                                                Color(0xFF93C5FD).copy(alpha = 0.65f)
+                                            )
+                                        )
+                                    ),
+                                    shadowElevation = 2.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (visibleNotes.isNotEmpty()) 4.dp else 0.dp)
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        // Gradient Table Header (matching Summary Report tab)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color(0xFF0F2942), Color(0xFF1E40AF))
+                                                    )
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Transaction Details",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "Amount (₹)",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+
+                                        // Date Sub-Header Strip
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(Color(0xFFDBEAFE))
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CalendarMonth,
+                                                contentDescription = null,
+                                                tint = Color(0xFF1E3A8A),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = formattedSelectedDate,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF1E3A8A)
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(2.dp))
+
+                                        visibleMeals.forEachIndexed { index, meal ->
+                                            CalendarTransactionCard(meal = meal, index = index)
+                                        }
+
+                                        Spacer(modifier = Modifier.height(2.dp))
+
+                                        // Net Total Footer Row (matching Summary Report tab)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    if (isNetPositive) Color(0xFFDCFCE7) else Color(0xFFFEE2E2)
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Net Total Amount",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF0F172A)
+                                            )
+                                            Text(
+                                                text = "${if (isNetPositive) "+" else "-"}₹${formatCurrency(abs(dayNetTotal))}",
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isNetPositive) Color(0xFF166534) else Color(0xFF991B1B)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -903,6 +1019,7 @@ fun CalendarScreen(
         }
 
         GlobalCalculatorOverlay()
+        }
     }
 }
 
@@ -1158,7 +1275,10 @@ private fun CalendarNotePreviewCard(
 }
 
 @Composable
-private fun CalendarTransactionCard(meal: Meal1) {
+private fun CalendarTransactionCard(
+    meal: Meal1,
+    index: Int
+) {
     val isReceipt = meal.item.startsWith("Receipt", ignoreCase = true) || meal.item.equals("Deposit", ignoreCase = true)
     val isTransferIn = meal.item.equals("Transfer In", ignoreCase = true)
     val isTransferOut = meal.item.equals("Transfer Out", ignoreCase = true)
@@ -1166,39 +1286,56 @@ private fun CalendarTransactionCard(meal: Meal1) {
     val (icon, badgeColor, badgeBg, prefix) = when {
         isReceipt -> Quad(Icons.Default.ArrowDownward, Color(0xFF15803D), Color(0xFFDCFCE7), "+")
         isTransferIn -> Quad(Icons.Default.SwapHoriz, Color(0xFF0369A1), Color(0xFFE0F2FE), "+")
-        isTransferOut -> Quad(Icons.Default.SwapHoriz, Color(0xFFC2410C), Color(0xFFFFEDD5), "-")
+        isTransferOut -> Quad(Icons.Default.SwapHoriz, Color(0xFFB45309), Color(0xFFFEF3C7), "-")
         else -> Quad(Icons.Default.ArrowUpward, Color(0xFFBE123C), Color(0xFFFFE4E6), "-")
     }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+    val rowBg = when (index % 3) {
+        0 -> Color(0xFFFFF5F9) // soft blush pink
+        1 -> Color.White
+        else -> Color(0xFFF0F7FF) // soft sky blue
+    }
+    val rowBorderColor = when (index % 3) {
+        0 -> Color(0xFF1E3A8A).copy(alpha = 0.22f)
+        1 -> Color(0xFF3B82F6).copy(alpha = 0.24f)
+        else -> Color(0xFFEC4899).copy(alpha = 0.22f)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(rowBg)
+            .border(width = 0.9.dp, color = rowBorderColor, shape = RoundedCornerShape(10.dp))
+            .padding(vertical = 8.dp, horizontal = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            modifier = Modifier.weight(1f)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(badgeBg),
-                    contentAlignment = Alignment.Center
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = badgeColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(icon, contentDescription = null, tint = badgeColor, modifier = Modifier.size(18.dp))
-                }
-                Column {
                     Text(
                         text = meal.item,
                         fontSize = 13.sp,
@@ -1207,30 +1344,42 @@ private fun CalendarTransactionCard(meal: Meal1) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = Color.White.copy(alpha = 0.85f),
+                        border = BorderStroke(0.5.dp, Color(0xFFCBD5E1))
+                    ) {
+                        Text(
+                            text = meal.name,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF475569),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                if (meal.expenditure.isNotBlank()) {
                     Text(
-                        text = buildString {
-                            append(meal.name)
-                            if (meal.expenditure.isNotBlank()) {
-                                append(" • ")
-                                append(meal.expenditure)
-                            }
-                        },
-                        fontSize = 11.sp,
-                        color = Color(0xFF64748B),
-                        maxLines = 1,
+                        text = meal.expenditure,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = Color(0xFF334155),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-
-            Text(
-                text = "${prefix}₹${formatCurrency(abs(meal.price))}",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = badgeColor,
-                modifier = Modifier.padding(start = 8.dp)
-            )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "${prefix}₹${formatCurrency(abs(meal.price))}",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = badgeColor,
+            maxLines = 1
+        )
     }
 }
 

@@ -5,13 +5,16 @@ package com.kushal.mealapp
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.LinearEasing
@@ -52,6 +55,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Business
@@ -163,6 +167,10 @@ class HomeActivity : ComponentActivity() {
 
     @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
 
         appUpdateManager = AppUpdateManagerFactory.create(this)
@@ -1033,56 +1041,67 @@ fun OfflineActionCard(
     iconEmoji: String,
     badgeColor: Color,
     bgColor: Color,
+    gradientColors: List<Color> = listOf(bgColor, Color(0xFFDBEAFE)),
+    borderColors: List<Color> = listOf(badgeColor.copy(alpha = 0.45f), Color(0xFF93C5FD)),
+    titleColor: Color = Color(0xFF0F172A),
     onClick: () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(15.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Brush.horizontalGradient(borderColors)),
+        shadowElevation = 2.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .background(Brush.horizontalGradient(gradientColors))
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(bgColor),
-                contentAlignment = Alignment.Center
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color.White.copy(alpha = 0.88f),
+                shadowElevation = 1.dp,
+                modifier = Modifier.size(38.dp)
             ) {
-                Text(iconEmoji, fontSize = 23.sp)
+                Box(contentAlignment = Alignment.Center) {
+                    Text(iconEmoji, fontSize = 18.sp)
+                }
             }
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF0F172A)
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = titleColor
                 )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
-                    color = Color(0xFF64748B)
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF475569)
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(bgColor),
-                contentAlignment = Alignment.Center
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.85f),
+                shadowElevation = 1.dp,
+                modifier = Modifier.size(28.dp)
             ) {
-                Text("›", fontSize = 18.sp, color = badgeColor, fontWeight = FontWeight.Bold)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Open $title",
+                        tint = titleColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
@@ -1441,9 +1460,13 @@ fun HomeScreen(
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFFF1F5F9))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFFFDEFF6), Color(0xFFF6F5FF), Color(0xFFEAF4FF))
+                    )
+                )
                 .windowInsetsPadding(WindowInsets.safeDrawing),
-            containerColor = Color(0xFFF1F5F9),
+            containerColor = Color.Transparent,
             topBar = {
                 @OptIn(ExperimentalMaterial3Api::class)
                 TopAppBar(
@@ -1468,11 +1491,11 @@ fun HomeScreen(
                             modifier = Modifier
                                 .padding(start = 12.dp)
                                 .size(40.dp)
+                                .clip(CircleShape)
                                 .background(
                                     brush = Brush.linearGradient(
-                                        colors = listOf(Color(0xFF0F4C81), Color(0xFF0288D1), Color(0xFF0D9488))
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
+                                        colors = listOf(Color(0xFFEC4899), Color(0xFF3B82F6))
+                                    )
                                 )
                                 .clickable { scope.launch { drawerState.open() } },
                             contentAlignment = Alignment.Center
@@ -1481,7 +1504,7 @@ fun HomeScreen(
                                 imageVector = Icons.Default.Menu,
                                 contentDescription = "Open Side Menu",
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     },
@@ -1510,7 +1533,7 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF1F5F9))
+                        .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -1805,8 +1828,11 @@ fun HomeScreen(
                             title = "My Expenses Dashboard",
                             subtitle = "Manage Offline Members & Expenditures",
                             iconEmoji = "💸",
-                            badgeColor = Color(0xFFF57C00),
-                            bgColor = Color(0xFFFFF3E0),
+                            badgeColor = Color(0xFFDB2777),
+                            bgColor = Color(0xFFFCE7F3),
+                            gradientColors = listOf(Color(0xFFFCE7F3), Color(0xFFDBEAFE)),
+                            borderColors = listOf(Color(0xFFF9A8D4), Color(0xFF93C5FD)),
+                            titleColor = Color(0xFF1E3A8A),
                             onClick = { onNavigate(MealActivity::class.java) }
                         )
 
@@ -1814,8 +1840,11 @@ fun HomeScreen(
                             title = "Loan Account & Collections",
                             subtitle = "Track Offline Loans Given, Repayments & Reminders",
                             iconEmoji = "🤝",
-                            badgeColor = Color(0xFF8E24AA),
-                            bgColor = Color(0xFFF3E5F5),
+                            badgeColor = Color(0xFF2563EB),
+                            bgColor = Color(0xFFE0F2FE),
+                            gradientColors = listOf(Color(0xFFE0F2FE), Color(0xFFF3E8FF)),
+                            borderColors = listOf(Color(0xFF7DD3FC), Color(0xFFD8B4FE)),
+                            titleColor = Color(0xFF312E81),
                             onClick = { onNavigate(LoanActivity::class.java) }
                         )
 
@@ -1823,8 +1852,11 @@ fun HomeScreen(
                             title = "Smart Notes & Reminders",
                             subtitle = "Date Filtered Notes with Google Drive Auto-Sync",
                             iconEmoji = "📝",
-                            badgeColor = Color(0xFFE91E63),
-                            bgColor = Color(0xFFFCE4EC),
+                            badgeColor = Color(0xFF7C3AED),
+                            bgColor = Color(0xFFEDE9FE),
+                            gradientColors = listOf(Color(0xFFEDE9FE), Color(0xFFFCE7F3)),
+                            borderColors = listOf(Color(0xFFC4B5FD), Color(0xFFF9A8D4)),
+                            titleColor = Color(0xFF831843),
                             onClick = {
                                 val intent = Intent(context, database.MealActivity::class.java).apply {
                                     putExtra("route", "smart_note")
@@ -1838,7 +1870,10 @@ fun HomeScreen(
                             subtitle = "View Notes & Transactions Date-Wise on Calendar",
                             iconEmoji = "📅",
                             badgeColor = Color(0xFF0284C7),
-                            bgColor = Color(0xFFE0F2FE),
+                            bgColor = Color(0xFFCCFBF1),
+                            gradientColors = listOf(Color(0xFFCCFBF1), Color(0xFFDBEAFE)),
+                            borderColors = listOf(Color(0xFF5EEAD4), Color(0xFF93C5FD)),
+                            titleColor = Color(0xFF0F4C81),
                             onClick = {
                                 val intent = Intent(context, database.MealActivity::class.java).apply {
                                     putExtra("route", "calendar")
@@ -1851,8 +1886,11 @@ fun HomeScreen(
                             title = "PRO Calculator & Converter",
                             subtitle = "EMI, SIP, SI & CI, Age & Unit Tools",
                             iconEmoji = "📊",
-                            badgeColor = Color(0xFF7B1FA2),
-                            bgColor = Color(0xFFF3E5F5),
+                            badgeColor = Color(0xFF4F46E5),
+                            bgColor = Color(0xFFFFE4E6),
+                            gradientColors = listOf(Color(0xFFFFE4E6), Color(0xFFE0E7FF)),
+                            borderColors = listOf(Color(0xFFFDA4AF), Color(0xFFA5B4FC)),
+                            titleColor = Color(0xFF3730A3),
                             onClick = { showEMI = true }
                         )
 
@@ -2011,7 +2049,7 @@ private fun SmartMathCalculationBoxHome(mealViewModel: MealViewModel) {
 @Composable
 internal fun SmartMathCalculationBoxShared(
     mealViewModel: MealViewModel,
-    title: String = "Smart AI Calculator Box",
+    title: String = "Smart AI Calculator",
     cardBg: Color = Color.White,
     borderColor: Color = Color(0xFFE2E8F0),
     accentColor: Color = Color(0xFF1565C0),
