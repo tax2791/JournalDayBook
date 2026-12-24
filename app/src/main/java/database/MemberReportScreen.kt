@@ -42,9 +42,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.ui.platform.LocalContext
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.FormStyleCascadingCalendar
@@ -124,7 +122,10 @@ fun calculateMemberReport(
 }
 
 @Composable
-fun MemberReportScreen(viewModel: MealViewModel) {
+fun MemberReportScreen(
+    viewModel: MealViewModel,
+    isEmbedded: Boolean = false
+) {
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
     val allMeals by viewModel.allMeals1.observeAsState(emptyList())
 
@@ -181,133 +182,114 @@ fun MemberReportScreen(viewModel: MealViewModel) {
     val toDateStr = "$toDay/${toMonth + 1}/$toYear"
 
     Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding()
-            .padding(12.dp),
-        color = MaterialTheme.colorScheme.background
+        modifier = if (isEmbedded) {
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        } else {
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(12.dp)
+        },
+        color = if (isEmbedded) Color.Transparent else MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = 8.dp)
         ) {
-            // Header Title & Export Options
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "💳 Report",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Calculator Button
-                    IconButton(
-                        onClick = { com.kushal.mealapp.FloatingCalculatorState.show() }
-                    ) {
-                        Text("🧮", fontSize = 18.sp)
-                    }
-
-                    // Export PDF Button
-                    Button(
-                        onClick = {
-                            if (reportDataList.isEmpty()) {
-                                Toast.makeText(context, "No report data to export", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val pdfFile = MemberReportExporter.exportToPdf(
-                                    context, reportDataList, relatedTransactions, fromDateStr, toDateStr
-                                )
-                                if (pdfFile != null) {
-                                    Toast.makeText(context, "PDF Report Exported ✅", Toast.LENGTH_SHORT).show()
-                                    MemberReportExporter.shareOrOpenFile(
-                                        context, pdfFile, "application/pdf", "Share PDF Report"
-                                    )
-                                } else {
-                                    Toast.makeText(context, "Failed to export PDF", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    // Export Excel CSV Button
-                    Button(
-                        onClick = {
-                            if (reportDataList.isEmpty()) {
-                                Toast.makeText(context, "No report data to export", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val csvFile = MemberReportExporter.exportToExcelCsv(
-                                    context, reportDataList, relatedTransactions, fromDateStr, toDateStr
-                                )
-                                if (csvFile != null) {
-                                    Toast.makeText(context, "Excel CSV Exported ✅", Toast.LENGTH_SHORT).show()
-                                    MemberReportExporter.shareOrOpenFile(
-                                        context, csvFile, "text/csv", "Share Excel CSV Report"
-                                    )
-                                } else {
-                                    Toast.makeText(context, "Failed to export Excel CSV", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
-                    ) {
-                        Icon(Icons.Default.TableChart, contentDescription = "Excel", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Excel", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Filter Control Panel
+            // Filter Control Panel (compact date pickers + Calc + Export in one row)
             Card(
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
 
-                    // Date Filter Selection
+                    // Date Filter Selection + Calculator & Export Icons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("From:", fontWeight = FontWeight.SemiBold, modifier = Modifier.width(48.dp))
                         OutlinedButton(
-                            onClick = { activePicker = if (activePicker == "from") null else "from" }, 
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp)
+                            onClick = { activePicker = if (activePicker == "from") null else "from" },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
-                            Text("$fromDay/${fromMonth + 1}/$fromYear", fontSize = 12.sp)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(Icons.Default.DateRange, contentDescription = "Select From Date", modifier = Modifier.size(16.dp))
+                            Text("$fromDay/${fromMonth + 1}/$fromYear", fontSize = 11.sp, maxLines = 1)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(Icons.Default.DateRange, contentDescription = "Select From Date", modifier = Modifier.size(14.dp))
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("To:", fontWeight = FontWeight.SemiBold, modifier = Modifier.width(28.dp))
+
+                        Text("–", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                         OutlinedButton(
-                            onClick = { activePicker = if (activePicker == "to") null else "to" }, 
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp)
+                            onClick = { activePicker = if (activePicker == "to") null else "to" },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
-                            Text("$toDay/${toMonth + 1}/$toYear", fontSize = 12.sp)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(Icons.Default.DateRange, contentDescription = "Select To Date", modifier = Modifier.size(16.dp))
+                            Text("$toDay/${toMonth + 1}/$toYear", fontSize = 11.sp, maxLines = 1)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(Icons.Default.DateRange, contentDescription = "Select To Date", modifier = Modifier.size(14.dp))
                         }
+
+                        // Calculator Pill
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFEEF2FF),
+                            border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clickable { com.kushal.mealapp.FloatingCalculatorState.show() }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("🧮", fontSize = 15.sp)
+                            }
+                        }
+
+                        // Compact Export Icon Menu (PDF / Excel)
+                        ExportMenuButton(
+                            onExportPdf = {
+                                if (reportDataList.isEmpty()) {
+                                    Toast.makeText(context, "No report data to export", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val pdfFile = MemberReportExporter.exportToPdf(
+                                        context, reportDataList, relatedTransactions, fromDateStr, toDateStr
+                                    )
+                                    if (pdfFile != null) {
+                                        Toast.makeText(context, "PDF Report Exported ✅", Toast.LENGTH_SHORT).show()
+                                        MemberReportExporter.shareOrOpenFile(
+                                            context, pdfFile, "application/pdf", "Share PDF Report"
+                                        )
+                                    } else {
+                                        Toast.makeText(context, "Failed to export PDF", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onExportExcel = {
+                                if (reportDataList.isEmpty()) {
+                                    Toast.makeText(context, "No report data to export", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val csvFile = MemberReportExporter.exportToExcelCsv(
+                                        context, reportDataList, relatedTransactions, fromDateStr, toDateStr
+                                    )
+                                    if (csvFile != null) {
+                                        Toast.makeText(context, "Excel CSV Exported ✅", Toast.LENGTH_SHORT).show()
+                                        MemberReportExporter.shareOrOpenFile(
+                                            context, csvFile, "text/csv", "Share Excel CSV Report"
+                                        )
+                                    } else {
+                                        Toast.makeText(context, "Failed to export Excel CSV", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        )
                     }
 
                     if (activePicker != null) {
@@ -370,8 +352,10 @@ fun MemberReportScreen(viewModel: MealViewModel) {
                 com.kushal.mealapp.GlobalCalculatorOverlay()
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-            BannerAdView()
+            if (!isEmbedded) {
+                Spacer(modifier = Modifier.height(6.dp))
+                BannerAdView()
+            }
         }
     }
 }

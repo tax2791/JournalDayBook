@@ -2,7 +2,9 @@
 
 package database
 
+import android.content.Context
 import android.widget.Toast
+import androidx.core.content.edit
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -61,6 +63,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class CalendarDetailTab(val label: String) {
     ALL("All"),
@@ -94,6 +97,17 @@ fun CalendarScreen(
     var selectedDate by remember { mutableStateOf(today) }
     var activeTab by remember { mutableStateOf(CalendarDetailTab.ALL) }
 
+    val prefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
+    var calendarTextScale by remember {
+        mutableFloatStateOf(prefs.getFloat("calendar_text_scale", 1.0f).coerceIn(0.8f, 1.4f))
+    }
+
+    fun updateCalendarTextScale(newScale: Float) {
+        val clamped = ((newScale * 10f).roundToInt() / 10f).coerceIn(0.8f, 1.4f)
+        calendarTextScale = clamped
+        prefs.edit { putFloat("calendar_text_scale", clamped) }
+    }
+
     // Note viewer / editor / delete / reminder dialog states
     var noteToViewId by remember { mutableStateOf<Long?>(null) }
     var showNoteDialog by remember { mutableStateOf(false) }
@@ -103,6 +117,19 @@ fun CalendarScreen(
 
     val defaultTags = remember { listOf("General", "Personal", "Work", "Urgent", "Finance", "Ideas") }
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+
+    fun openNoteForSelectedDate() {
+        noteToEdit = null
+        showNoteDialog = true
+    }
+
+    fun openExpenseForSelectedDate() {
+        val selectedDateStr = selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE).edit {
+            putString("last_selected_date", selectedDateStr)
+        }
+        onNavigateToAddExp()
+    }
 
     // Exclude group-only member entries to match SummaryTable / Listwise personal ledger
     val groupOnlyNames = remember(allMembers) {
@@ -291,8 +318,8 @@ fun CalendarScreen(
                                 .background(
                                     Brush.horizontalGradient(listOf(Color(0xFF0F2942), Color(0xFF0284C7)))
                                 )
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -302,7 +329,7 @@ fun CalendarScreen(
                                 IconButton(
                                     onClick = { displayedMonth = displayedMonth.minusMonths(1) },
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(28.dp)
                                         .clip(CircleShape)
                                         .background(Color.White.copy(alpha = 0.16f))
                                 ) {
@@ -310,7 +337,7 @@ fun CalendarScreen(
                                         imageVector = Icons.Default.ChevronLeft,
                                         contentDescription = "Previous month",
                                         tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
 
@@ -325,7 +352,7 @@ fun CalendarScreen(
                                 ) { month ->
                                     Text(
                                         text = month.format(monthHeaderFormatter),
-                                        fontSize = 17.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
                                     )
@@ -334,7 +361,7 @@ fun CalendarScreen(
                                 IconButton(
                                     onClick = { displayedMonth = displayedMonth.plusMonths(1) },
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(28.dp)
                                         .clip(CircleShape)
                                         .background(Color.White.copy(alpha = 0.16f))
                                 ) {
@@ -342,7 +369,7 @@ fun CalendarScreen(
                                         imageVector = Icons.Default.ChevronRight,
                                         contentDescription = "Next month",
                                         tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -363,12 +390,12 @@ fun CalendarScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
                         ) {
                             dayLabels.forEach { label ->
                                 Text(
                                     text = label,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (label == "Sun") Color(0xFFDC2626) else Color(0xFF64748B),
                                     textAlign = TextAlign.Center,
@@ -377,7 +404,7 @@ fun CalendarScreen(
                             }
                         }
 
-                        // Animated Month Grid
+                        // Animated Month Grid (Compact spacing)
                         AnimatedContent(
                             targetState = displayedMonth,
                             transitionSpec = {
@@ -396,13 +423,13 @@ fun CalendarScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .padding(start = 4.dp, end = 4.dp, bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 for (row in 0 until rows) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(1.dp)
                                     ) {
                                         for (col in 0 until 7) {
                                             val cellIndex = row * 7 + col
@@ -419,6 +446,7 @@ fun CalendarScreen(
                                                     isToday = isTodayCell,
                                                     isSunday = col == 6,
                                                     marker = marker,
+                                                    textScale = calendarTextScale,
                                                     onClick = { selectedDate = cellDate },
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -431,18 +459,73 @@ fun CalendarScreen(
                             }
                         }
 
-                        // Compact Legend Row
+                        // Compact Legend + Calendar Text Size Controls Row
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFFF8FAFC))
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            LegendDotItem(Color(0xFF7C3AED), "Notes")
-                            LegendDotItem(Color(0xFFEA580C), "Expense")
-                            LegendDotItem(Color(0xFF16A34A), "Receipt / Income")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LegendDotItem(Color(0xFF7C3AED), "Notes")
+                                LegendDotItem(Color(0xFFEA580C), "Exp")
+                                LegendDotItem(Color(0xFF16A34A), "Inc")
+                            }
+
+                            // A- / % / A+ Text Size Stepper
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (calendarTextScale > 0.8f) Color(0xFFE0F2FE) else Color(0xFFE2E8F0),
+                                    border = BorderStroke(0.6.dp, if (calendarTextScale > 0.8f) Color(0xFF38BDF8) else Color(0xFFCBD5E1)),
+                                    modifier = Modifier.clickable(enabled = calendarTextScale > 0.8f) {
+                                        updateCalendarTextScale(calendarTextScale - 0.1f)
+                                    }
+                                ) {
+                                    Text(
+                                        text = "A−",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (calendarTextScale > 0.8f) Color(0xFF0369A1) else Color(0xFF94A3B8),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                Text(
+                                    text = "${(calendarTextScale * 100).toInt()}%",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF334155),
+                                    modifier = Modifier
+                                        .clickable { updateCalendarTextScale(1.0f) }
+                                        .padding(horizontal = 2.dp)
+                                )
+
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (calendarTextScale < 1.4f) Color(0xFFE0F2FE) else Color(0xFFE2E8F0),
+                                    border = BorderStroke(0.6.dp, if (calendarTextScale < 1.4f) Color(0xFF38BDF8) else Color(0xFFCBD5E1)),
+                                    modifier = Modifier.clickable(enabled = calendarTextScale < 1.4f) {
+                                        updateCalendarTextScale(calendarTextScale + 0.1f)
+                                    }
+                                ) {
+                                    Text(
+                                        text = "A+",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (calendarTextScale < 1.4f) Color(0xFF0369A1) else Color(0xFF94A3B8),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -490,34 +573,33 @@ fun CalendarScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFFEDE9FE),
-                                        modifier = Modifier.clickable {
-                                            noteToEdit = null
-                                            showNoteDialog = true
-                                        }
+                                        color = Color(0xFF5B21B6),
+                                        shadowElevation = 2.dp,
+                                        modifier = Modifier.clickable { openNoteForSelectedDate() }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF6D28D9), modifier = Modifier.size(14.dp))
-                                            Text("Note", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6D28D9))
+                                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                            Text("Note", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                         }
                                     }
 
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFFFFEDD5),
-                                        modifier = Modifier.clickable { onNavigateToAddExp() }
+                                        color = Color(0xFFC2410C),
+                                        shadowElevation = 2.dp,
+                                        modifier = Modifier.clickable { openExpenseForSelectedDate() }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFFC2410C), modifier = Modifier.size(14.dp))
-                                            Text("Expense", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC2410C))
+                                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                            Text("Exp", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                         }
                                     }
                                 }
@@ -831,6 +913,7 @@ private fun CalendarDayCell(
     isToday: Boolean,
     isSunday: Boolean,
     marker: DayMarkerInfo?,
+    textScale: Float = 1.0f,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -859,15 +942,21 @@ private fun CalendarDayCell(
         label = "dayText"
     )
 
+    val expTotal = marker?.expenseTotal ?: 0.0
+    val hasPositiveExp = expTotal > 0.0
+    val dayFontSize = (13f * textScale).sp
+    val expFontSize = (9.5f * textScale).sp
+    val cellHeight = (40f * textScale).dp.coerceIn(34.dp, 60.dp)
+
     Box(
         modifier = modifier
-            .height(44.dp)
+            .height(cellHeight)
             .scale(scale)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .then(
                 if (isToday && !isSelected) {
-                    Modifier.border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(10.dp))
+                    Modifier.border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(8.dp))
                 } else {
                     Modifier
                 }
@@ -877,24 +966,25 @@ private fun CalendarDayCell(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 1.dp)
         ) {
             Text(
                 text = dayNumber.toString(),
-                fontSize = 13.sp,
-                fontWeight = if (isSelected || isToday) FontWeight.ExtraBold else FontWeight.Medium,
+                fontSize = dayFontSize,
+                lineHeight = dayFontSize,
+                fontWeight = if (isSelected || isToday) FontWeight.ExtraBold else FontWeight.SemiBold,
                 color = textColor
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.height(6.dp)
+                modifier = Modifier.height(4.dp)
             ) {
                 if (marker?.hasNotes == true) {
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
+                            .size(4.dp)
                             .clip(CircleShape)
                             .background(if (isSelected) Color(0xFFE9D5FF) else Color(0xFF7C3AED))
                     )
@@ -902,7 +992,7 @@ private fun CalendarDayCell(
                 if (marker?.hasExpense == true) {
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
+                            .size(4.dp)
                             .clip(CircleShape)
                             .background(if (isSelected) Color(0xFFFED7AA) else Color(0xFFEA580C))
                     )
@@ -910,13 +1000,47 @@ private fun CalendarDayCell(
                 if (marker?.hasIncome == true) {
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
+                            .size(4.dp)
                             .clip(CircleShape)
                             .background(if (isSelected) Color(0xFFBBF7D0) else Color(0xFF16A34A))
                     )
                 }
             }
+            if (hasPositiveExp) {
+                Text(
+                    text = formatCompactExpense(expTotal),
+                    fontSize = expFontSize,
+                    lineHeight = expFontSize,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSelected) Color(0xFFFFEDD5) else Color(0xFFC2410C),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
+                )
+            }
         }
+    }
+}
+
+private fun formatCompactExpense(amount: Double): String {
+    val absVal = abs(amount)
+    return when {
+        absVal >= 10_000_000.0 -> {
+            val cr = absVal / 10_000_000.0
+            if (cr >= 10) String.format(Locale.US, "%.0fCr", cr)
+            else String.format(Locale.US, "%.1fCr", cr).replace(".0Cr", "Cr")
+        }
+        absVal >= 100_000.0 -> {
+            val lk = absVal / 100_000.0
+            if (lk >= 10) String.format(Locale.US, "%.0fL", lk)
+            else String.format(Locale.US, "%.1fL", lk).replace(".0L", "L")
+        }
+        absVal >= 1_000.0 -> {
+            val k = absVal / 1_000.0
+            if (k >= 10) String.format(Locale.US, "%.0fk", k)
+            else String.format(Locale.US, "%.1fk", k).replace(".0k", "k")
+        }
+        else -> String.format(Locale.US, "%.0f", absVal)
     }
 }
 

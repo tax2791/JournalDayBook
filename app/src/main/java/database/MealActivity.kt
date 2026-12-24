@@ -95,6 +95,13 @@ class MealActivity : ComponentActivity() {
                         )
                     }
 
+                    composable("combined_reports") {
+                        CombinedReportsScreen(
+                            viewModel = mealViewModel,
+                            onNavigateToAddExp = { navController.navigate("meal_form") }
+                        )
+                    }
+
                     composable("member_report") {
                         MemberReportScreen(viewModel = mealViewModel)
                     }

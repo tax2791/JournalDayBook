@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
@@ -102,6 +103,7 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
     // --- Dialog States for View / Add / Edit / Delete / Reminder ---
     var noteToViewId by remember { mutableStateOf<Long?>(null) }
     var showNoteDialog by remember { mutableStateOf(false) }
+    var startNoteWithVoice by remember { mutableStateOf(false) }
     var noteToEdit by remember { mutableStateOf<SmartNote?>(null) }
     var noteToDelete by remember { mutableStateOf<SmartNote?>(null) }
     var noteForReminder by remember { mutableStateOf<SmartNote?>(null) }
@@ -187,18 +189,40 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    noteToEdit = null
-                    showNoteDialog = true
-                },
-                containerColor = Color(0xFF1565C0),
-                contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp)
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Note")
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("New Note", fontWeight = FontWeight.Bold)
+                SmallFloatingActionButton(
+                    onClick = {
+                        noteToEdit = null
+                        startNoteWithVoice = true
+                        showNoteDialog = true
+                    },
+                    containerColor = Color(0xFFE11D48),
+                    contentColor = Color.White,
+                    shape = CircleShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "New Voice Note"
+                    )
+                }
+
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        noteToEdit = null
+                        startNoteWithVoice = false
+                        showNoteDialog = true
+                    },
+                    containerColor = Color(0xFF1565C0),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Note")
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("New Note", fontWeight = FontWeight.Bold)
+                }
             }
         },
         bottomBar = {
@@ -466,7 +490,11 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                 initialNote = noteToEdit,
                 defaultTags = defaultTags,
                 dateFormat = dateFormat,
-                onDismiss = { showNoteDialog = false },
+                autoStartVoice = startNoteWithVoice,
+                onDismiss = {
+                    showNoteDialog = false
+                    startNoteWithVoice = false
+                },
                 onSave = { title, content, encodedTag, date ->
                     if (noteToEdit != null) {
                         val updated = noteToEdit!!.copy(
@@ -488,6 +516,7 @@ fun SmartNoteScreen(viewModel: MealViewModel) {
                         Toast.makeText(context, "Note saved & synced ✅", Toast.LENGTH_SHORT).show()
                     }
                     showNoteDialog = false
+                    startNoteWithVoice = false
                 }
             )
         }
@@ -1246,6 +1275,7 @@ fun AddEditNoteDialog(
     defaultTags: List<String>,
     dateFormat: SimpleDateFormat,
     defaultDate: Date = Date(),
+    autoStartVoice: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (title: String, content: String, encodedTag: String, date: Date) -> Unit
 ) {
@@ -1290,6 +1320,25 @@ fun AddEditNoteDialog(
     val isCustomTag = selectedTag == "Custom"
     var showDesignOptions by remember { mutableStateOf(false) }
     var showOptionsDrawer by remember { mutableStateOf(false) }
+    var voiceTarget by remember { mutableStateOf("content") }
+    var autoVoiceTriggered by remember { mutableStateOf(false) }
+
+    val startVoiceInput = rememberVoiceInputLauncher { spoken ->
+        if (voiceTarget == "title") {
+            val trimmed = title.trim()
+            title = if (trimmed.isEmpty()) spoken else "$trimmed $spoken"
+        } else {
+            contentValue = insertDictatedText(contentValue, spoken)
+        }
+    }
+
+    LaunchedEffect(autoStartVoice) {
+        if (autoStartVoice && !autoVoiceTriggered) {
+            autoVoiceTriggered = true
+            voiceTarget = "content"
+            startVoiceInput("Speak your note...")
+        }
+    }
 
     val activePalette = cardThemes.getOrElse(selectedThemeIdx) { cardThemes[0] }
     val activeFontFamily = fontFamilies.getOrElse(selectedFontIdx) { fontFamilies[0] }.first
@@ -1444,34 +1493,58 @@ fun AddEditNoteDialog(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    // Slim Title Field (no bulky OutlinedTextField height)
-                    Box(
+                    // Slim Title Field + Title Voice Mic Button
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (title.isEmpty()) {
-                            Text(
-                                text = "Note title",
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = editorHintText,
-                                fontFamily = activeFontFamily
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (title.isEmpty()) {
+                                Text(
+                                    text = "Note title",
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = editorHintText,
+                                    fontFamily = activeFontFamily
+                                )
+                            }
+                            BasicTextField(
+                                value = title,
+                                onValueChange = { title = it },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = editorPrimaryText,
+                                    fontFamily = activeFontFamily
+                                ),
+                                cursorBrush = SolidColor(Color(0xFF1565C0)),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        BasicTextField(
-                            value = title,
-                            onValueChange = { title = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = editorPrimaryText,
-                                fontFamily = activeFontFamily
-                            ),
-                            cursorBrush = SolidColor(Color(0xFF1565C0)),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFFFFE4E6),
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clickable {
+                                    voiceTarget = "title"
+                                    startVoiceInput("Speak note title...")
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Speak Note Title",
+                                    tint = Color(0xFFE11D48),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
 
                     HorizontalDivider(
@@ -1875,6 +1948,33 @@ fun AddEditNoteDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        FilterChip(
+                            selected = true,
+                            onClick = {
+                                voiceTarget = "content"
+                                startVoiceInput("Speak your note...")
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Dictate Note",
+                                    tint = Color(0xFFE11D48),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = "Voice",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFBE123C)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFFFFE4E6)
+                            )
+                        )
+
                         FilterChip(
                             selected = false,
                             onClick = { contentValue = insertFormatPrefix(contentValue, "• ") },

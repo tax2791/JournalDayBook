@@ -5,10 +5,14 @@ package database
 
 import android.annotation.SuppressLint
 import android.app.DatePickerDialog
+import android.content.Context
 import android.os.Build
 import android.widget.Toast
+import androidx.core.content.edit
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -33,11 +37,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,12 +65,18 @@ import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
@@ -79,12 +91,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kushal.mealapp.BannerAdView
@@ -114,6 +130,117 @@ private enum class SummaryDateTab(val label: String) {
     ALL("All")
 }
 
+private enum class SummaryColorTheme(
+    val label: String,
+    val headerColors: List<Color>,
+    val dateHeaderBgColors: List<Color>,
+    val dateRowColors: List<Color>,
+    val accentColor: Color,
+    val isDark: Boolean = false
+) {
+    PASTEL_MIX(
+        label = "Pastel Mix",
+        headerColors = listOf(Color(0xFF0F2942), Color(0xFF1E40AF)),
+        dateHeaderBgColors = listOf(
+            Color(0xFFFCE7F3),
+            Color(0xFFDBEAFE),
+            Color(0xFFD1FAE5),
+            Color(0xFFEDE9FE),
+            Color(0xFFFEF3C7)
+        ),
+        dateRowColors = listOf(
+            Color(0xFFFFF5F9), // soft blush pink
+            Color(0xFFF0F7FF), // soft sky blue
+            Color(0xFFF0FDF8), // soft mint
+            Color(0xFFF6F3FF), // soft lavender
+            Color(0xFFFFFCF0)  // soft cream amber
+        ),
+        accentColor = Color(0xFF1E3A8A)
+    ),
+    OCEAN_BLUE(
+        label = "Ocean Blue",
+        headerColors = listOf(Color(0xFF0C4A6E), Color(0xFF0284C7)),
+        dateHeaderBgColors = listOf(
+            Color(0xFFE0F2FE),
+            Color(0xFFDBEAFE),
+            Color(0xFFCFFAFE),
+            Color(0xFFE0E7FF)
+        ),
+        dateRowColors = listOf(
+            Color(0xFFF0F9FF),
+            Color(0xFFEFF6FF),
+            Color(0xFFECFEFF),
+            Color(0xFFEEF2FF)
+        ),
+        accentColor = Color(0xFF0369A1)
+    ),
+    BLUSH_ROSE(
+        label = "Blush Rose",
+        headerColors = listOf(Color(0xFF831843), Color(0xFFDB2777)),
+        dateHeaderBgColors = listOf(
+            Color(0xFFFCE7F3),
+            Color(0xFFFFE4E6),
+            Color(0xFFF3E8FF),
+            Color(0xFFFFEDD5)
+        ),
+        dateRowColors = listOf(
+            Color(0xFFFDF2F8),
+            Color(0xFFFFF1F2),
+            Color(0xFFFAF5FF),
+            Color(0xFFFFF7ED)
+        ),
+        accentColor = Color(0xFF9D174D)
+    ),
+    MINT_GARDEN(
+        label = "Mint Garden",
+        headerColors = listOf(Color(0xFF064E3B), Color(0xFF059669)),
+        dateHeaderBgColors = listOf(
+            Color(0xFFD1FAE5),
+            Color(0xFFCCFBF1),
+            Color(0xFFDCFCE7),
+            Color(0xFFECFCCB)
+        ),
+        dateRowColors = listOf(
+            Color(0xFFECFDF5),
+            Color(0xFFF0FDFA),
+            Color(0xFFF0FDF4),
+            Color(0xFFF7FEE7)
+        ),
+        accentColor = Color(0xFF047857)
+    ),
+    CLASSIC_WHITE(
+        label = "Classic White",
+        headerColors = listOf(Color(0xFF1E293B), Color(0xFF334155)),
+        dateHeaderBgColors = listOf(
+            Color(0xFFF1F5F9),
+            Color(0xFFE2E8F0)
+        ),
+        dateRowColors = listOf(
+            Color(0xFFFFFFFF),
+            Color(0xFFF8FAFC)
+        ),
+        accentColor = Color(0xFF1E293B)
+    ),
+    NIGHT_MODE(
+        label = "Night Mode",
+        headerColors = listOf(Color(0xFF020617), Color(0xFF1E293B)),
+        dateHeaderBgColors = listOf(
+            Color(0xFF1E293B),
+            Color(0xFF172554),
+            Color(0xFF0F292E),
+            Color(0xFF2E1065)
+        ),
+        dateRowColors = listOf(
+            Color(0xFF0F172A),
+            Color(0xFF111827),
+            Color(0xFF0D1B2A),
+            Color(0xFF16132B)
+        ),
+        accentColor = Color(0xFF93C5FD),
+        isDark = true
+    )
+}
+
 private data class WeeklySummaryItem(
     val weekStart: LocalDate,
     val weekEnd: LocalDate,
@@ -130,7 +257,8 @@ private const val ALL_OPTION = "All"
 @Composable
 fun SummaryTable(
     viewModel: MealViewModel,
-    onNavigateToAddExp: () -> Unit = {}
+    onNavigateToAddExp: () -> Unit = {},
+    isEmbedded: Boolean = false
 ) {
     val allMeals by viewModel.allMeals1.observeAsState(emptyList())
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
@@ -175,13 +303,20 @@ fun SummaryTable(
     var searchQuery by remember { mutableStateOf("") }
     var showWeeklyReport by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val summaryPrefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
+    var selectedTheme by remember {
+        val savedName = summaryPrefs.getString("summary_color_theme", SummaryColorTheme.PASTEL_MIX.name)
+        val initial = SummaryColorTheme.entries.firstOrNull { it.name == savedName } ?: SummaryColorTheme.PASTEL_MIX
+        mutableStateOf(initial)
+    }
+    var showThemePicker by remember { mutableStateOf(false) }
+
     val transactionTypeOptions = remember {
         listOf("All", "Expenditure", "Receipt", "Transfer In", "Transfer Out")
     }
 
-    // Dialog states for Date Pickers
-    val fromDateDialogState = rememberMaterialDialogState()
-    val toDateDialogState = rememberMaterialDialogState()
+    // Dialog state for Quick Single-Date Calendar Picker
     val quickDateDialogState = rememberMaterialDialogState()
 
     // --- Derived Data for Filters (Personal Accounts only, separate from Group Members) ---
@@ -269,16 +404,21 @@ fun SummaryTable(
         }.sortedWith(compareBy<Meal1> { it.date.time }.thenBy { it.id })
     }
 
+    val groupedMealsByDate = remember(filteredMeals) {
+        filteredMeals.groupBy { formatDate(it.date) }
+    }
+
     val weeklyReportItems = remember(filteredMeals) {
         buildWeeklyReport(filteredMeals)
     }
 
-    // List state & auto-scroll to focus on last 5 transactions by default
+    // List state & auto-scroll to focus on the latest transactions by default
     val listState = rememberLazyListState()
 
-    LaunchedEffect(filteredMeals.size) {
-        if (filteredMeals.isNotEmpty()) {
-            val targetIndex = (filteredMeals.size - 5).coerceAtLeast(0)
+    LaunchedEffect(filteredMeals.size, groupedMealsByDate.size) {
+        val totalListItems = filteredMeals.size + groupedMealsByDate.size
+        if (totalListItems > 0) {
+            val targetIndex = (totalListItems - 6).coerceAtLeast(0)
             listState.scrollToItem(targetIndex)
         }
     }
@@ -293,352 +433,466 @@ fun SummaryTable(
     var mealToEdit by remember { mutableStateOf<Meal1?>(null) }
     var mealToDelete by remember { mutableStateOf<Meal1?>(null) }
 
-    val context = LocalContext.current
+    val summaryBgBrush = remember {
+        Brush.verticalGradient(
+            listOf(Color(0xFFFDEFF6), Color(0xFFF6F5FF), Color(0xFFEAF4FF))
+        )
+    }
+    val summaryBorderBrush = remember {
+        Brush.linearGradient(
+            listOf(Color(0xFFF9A8D4).copy(alpha = 0.65f), Color(0xFF93C5FD).copy(alpha = 0.65f))
+        )
+    }
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding(),
-        bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                BannerAdView()
-            }
-        }
-    ) { innerPadding ->
-        // --- UI Layout ---
-        Column(
-            modifier = Modifier
+    Box(
+        modifier = if (isEmbedded) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(12.dp)
-        ) {
-            // Header & Export Options
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Transactions",
-                    style = MaterialTheme.typography.h6,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Calculator Button
-                    IconButton(
-                        onClick = { com.kushal.mealapp.FloatingCalculatorState.show() }
+                .background(summaryBgBrush)
+        }
+    ) {
+        Scaffold(
+            modifier = if (isEmbedded) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+            },
+            containerColor = Color.Transparent,
+            bottomBar = {
+                if (!isEmbedded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
+                            .padding(vertical = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("🧮", fontSize = 18.sp)
-                    }
-
-                    // Export PDF Button
-                    Button(
-                        onClick = {
-                            if (filteredMeals.isEmpty()) {
-                                Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val pdfFile = MemberReportExporter.exportSummaryToPdf(
-                                    context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
-                                )
-                                if (pdfFile != null) {
-                                    Toast.makeText(context, "Summary PDF Exported ✅", Toast.LENGTH_SHORT).show()
-                                    MemberReportExporter.shareOrOpenFile(
-                                        context, pdfFile, "application/pdf", "Share Summary PDF"
-                                    )
-                                } else {
-                                    Toast.makeText(context, "Failed to export PDF", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFD32F2F))
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("PDF", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    // Export Excel Button
-                    Button(
-                        onClick = {
-                            if (filteredMeals.isEmpty()) {
-                                Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val csvFile = MemberReportExporter.exportSummaryToExcelCsv(
-                                    context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
-                                )
-                                if (csvFile != null) {
-                                    Toast.makeText(context, "Summary Excel CSV Exported ✅", Toast.LENGTH_SHORT).show()
-                                    MemberReportExporter.shareOrOpenFile(
-                                        context, csvFile, "text/csv", "Share Summary Excel CSV"
-                                    )
-                                } else {
-                                    Toast.makeText(context, "Failed to export Excel CSV", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF2E7D32))
-                    ) {
-                        Icon(Icons.Default.TableChart, contentDescription = "Excel", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("Excel", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        BannerAdView()
                     }
                 }
             }
-
-            // Filter Section
-            FilterControls(
-                fromDate = fromDate,
-                toDate = toDate,
-                activeDateTab = activeDateTab,
-                onSelectDateTab = { tab ->
-                    when (tab) {
-                        SummaryDateTab.DAY -> {
-                            fromDate = todayDateStr
-                            toDate = todayDateStr
-                        }
-                        SummaryDateTab.WEEK -> {
-                            fromDate = weekFromDateStr
-                            toDate = weekToDateStr
-                        }
-                        SummaryDateTab.MONTH -> {
-                            fromDate = defaultFromDateStr
-                            toDate = defaultToDateStr
-                        }
-                        SummaryDateTab.YEAR -> {
-                            fromDate = yearFromDateStr
-                            toDate = yearToDateStr
-                        }
-                        SummaryDateTab.ALL -> {
-                            fromDate = ""
-                            toDate = ""
-                        }
-                    }
-                },
-                selectedNames = selectedNames,
-                onNamesSelected = { selectedNames = it },
-                uniqueNames = uniqueMealNames,
-                selectedItems = selectedItems,
-                onItemsSelected = { selectedItems = it },
-                uniqueItems = uniqueMealItems,
-                selectedTypes = selectedTypes,
-                onTypesSelected = { selectedTypes = it },
-                transactionTypeOptions = transactionTypeOptions,
-                searchQuery = searchQuery,
-                onSearchQueryChange = { searchQuery = it },
-                fromDateDialogState = fromDateDialogState,
-                toDateDialogState = toDateDialogState,
-                quickDateDialogState = quickDateDialogState,
-                onResetDates = {
-                    fromDate = defaultFromDateStr
-                    toDate = defaultToDateStr
-                }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Table Start
+        ) { innerPadding ->
+            // --- UI Layout ---
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .border(1.dp, Color.LightGray)
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 12.dp, vertical = if (isEmbedded) 4.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isEmbedded) 6.dp else 8.dp)
             ) {
-                // Table Header (Fixed)
-                TableHeaderRow()
-
-                // Scrollable Table Content
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f)
+                // Sleek Frosted Filter Panel (NO From / To date filter!)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, summaryBorderBrush),
+                    elevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (filteredMeals.isEmpty()) {
-                        item {
-                            Text(
-                                "No meals found for the selected filters.",
+                    Box(modifier = Modifier.padding(8.dp)) {
+                        FilterControls(
+                            fromDate = fromDate,
+                            toDate = toDate,
+                            activeDateTab = activeDateTab,
+                            onSelectDateTab = { tab ->
+                                when (tab) {
+                                    SummaryDateTab.DAY -> {
+                                        fromDate = todayDateStr
+                                        toDate = todayDateStr
+                                    }
+                                    SummaryDateTab.WEEK -> {
+                                        fromDate = weekFromDateStr
+                                        toDate = weekToDateStr
+                                    }
+                                    SummaryDateTab.MONTH -> {
+                                        fromDate = defaultFromDateStr
+                                        toDate = defaultToDateStr
+                                    }
+                                    SummaryDateTab.YEAR -> {
+                                        fromDate = yearFromDateStr
+                                        toDate = yearToDateStr
+                                    }
+                                    SummaryDateTab.ALL -> {
+                                        fromDate = ""
+                                        toDate = ""
+                                    }
+                                }
+                            },
+                            selectedNames = selectedNames,
+                            onNamesSelected = { selectedNames = it },
+                            uniqueNames = uniqueMealNames,
+                            selectedItems = selectedItems,
+                            onItemsSelected = { selectedItems = it },
+                            uniqueItems = uniqueMealItems,
+                            selectedTypes = selectedTypes,
+                            onTypesSelected = { selectedTypes = it },
+                            transactionTypeOptions = transactionTypeOptions,
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
+                            quickDateDialogState = quickDateDialogState,
+                            onResetDates = {
+                                fromDate = defaultFromDateStr
+                                toDate = defaultToDateStr
+                            }
+                        )
+                    }
+                }
+
+                // Sleek Elevated Transactions Card
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (selectedTheme.isDark) Color(0xFF0B1120) else Color.White,
+                    border = if (selectedTheme.isDark) {
+                        BorderStroke(1.dp, Color(0xFF334155))
+                    } else {
+                        BorderStroke(1.dp, summaryBorderBrush)
+                    },
+                    elevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Gradient Table Header (Fixed, themed)
+                        TableHeaderRow(headerColors = selectedTheme.headerColors)
+
+                        // Scrollable Animated Table Content
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (filteredMeals.isEmpty()) {
+                                item(key = "empty_state") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 36.dp, horizontal = 20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = null,
+                                            tint = Color(0xFF94A3B8),
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Text(
+                                            text = "No transactions match these filters",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selectedTheme.isDark) Color(0xFFE2E8F0) else Color(0xFF475569),
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            text = "Try switching tab, clearing search, or tapping + Add Exp.",
+                                            fontSize = 11.sp,
+                                            color = if (selectedTheme.isDark) Color(0xFF94A3B8) else Color(0xFF94A3B8),
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                            groupedMealsByDate.entries.forEachIndexed { dateIndex, (dateStr, mealsForDate) ->
+                                val dateHeaderBg = selectedTheme.dateHeaderBgColors[dateIndex % selectedTheme.dateHeaderBgColors.size]
+                                val dateRowBg = selectedTheme.dateRowColors[dateIndex % selectedTheme.dateRowColors.size]
+
+                                item(key = "header_$dateStr") {
+                                    DateGroupHeaderRow(
+                                        dateStr = dateStr,
+                                        headerBgColor = dateHeaderBg,
+                                        accentColor = selectedTheme.accentColor,
+                                        isDark = selectedTheme.isDark
+                                    )
+                                }
+                                itemsIndexed(
+                                    items = mealsForDate,
+                                    key = { _, meal -> meal.id }
+                                ) { index, meal ->
+                                    Box(modifier = Modifier.animateItem()) {
+                                        MealRow(
+                                            meal = meal,
+                                            rowBackground = dateRowBg,
+                                            isDark = selectedTheme.isDark,
+                                            onLongClick = { targetMeal ->
+                                                selectedMealForAction = targetMeal
+                                            }
+                                        )
+                                    }
+                                    if (index < mealsForDate.lastIndex) {
+                                        Divider(
+                                            color = if (selectedTheme.isDark) {
+                                                Color(0xFF334155).copy(alpha = 0.55f)
+                                            } else {
+                                                dateHeaderBg.copy(alpha = 0.7f)
+                                            },
+                                            thickness = 0.6.dp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Action Bar: Weekly Report, Theme, Calc, Export & + Add Exp
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (selectedTheme.isDark) {
+                                        Brush.horizontalGradient(listOf(Color(0xFF0F172A), Color(0xFF1E293B)))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color(0xFFFDF2F8), Color(0xFFEFF6FF)))
+                                    }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF1D4ED8),
+                                elevation = 2.dp,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp),
-                                style = MaterialTheme.typography.subtitle1,
-                                color = Color.Gray,
-                                textAlign = TextAlign.Center
+                                    .height(34.dp)
+                                    .clickable { showWeeklyReport = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.DateRange, contentDescription = "Weekly Report", tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Text("Weekly", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Color Theme Picker Pill
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFFDF2F8),
+                                    border = BorderStroke(1.dp, Color(0xFFF9A8D4)),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clickable { showThemePicker = true }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Palette,
+                                            contentDescription = "Choose Color Theme",
+                                            tint = Color(0xFFBE185D),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                // Calculator Pill
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFEEF2FF),
+                                    border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clickable { com.kushal.mealapp.FloatingCalculatorState.show() }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Calculate,
+                                            contentDescription = "Calculator",
+                                            tint = Color(0xFF4338CA),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                // Compact Export Icon Menu (PDF / Excel)
+                                ExportMenuButton(
+                                    onExportPdf = {
+                                        if (filteredMeals.isEmpty()) {
+                                            Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val pdfFile = MemberReportExporter.exportSummaryToPdf(
+                                                context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
+                                            )
+                                            if (pdfFile != null) {
+                                                Toast.makeText(context, "Summary PDF Exported ✅", Toast.LENGTH_SHORT).show()
+                                                MemberReportExporter.shareOrOpenFile(
+                                                    context, pdfFile, "application/pdf", "Share Summary PDF"
+                                                )
+                                            } else {
+                                                Toast.makeText(context, "Failed to export PDF", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onExportExcel = {
+                                        if (filteredMeals.isEmpty()) {
+                                            Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val csvFile = MemberReportExporter.exportSummaryToExcelCsv(
+                                                context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
+                                            )
+                                            if (csvFile != null) {
+                                                Toast.makeText(context, "Summary Excel CSV Exported ✅", Toast.LENGTH_SHORT).show()
+                                                MemberReportExporter.shareOrOpenFile(
+                                                    context, csvFile, "text/csv", "Share Summary Excel CSV"
+                                                )
+                                            } else {
+                                                Toast.makeText(context, "Failed to export Excel CSV", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFEA580C),
+                                elevation = 2.dp,
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clickable {
+                                        var handled = false
+                                        try {
+                                            onNavigateToAddExp()
+                                            handled = true
+                                        } catch (_: Exception) {}
+
+                                        if (!handled) {
+                                            val intent = android.content.Intent(context, MealActivity::class.java).apply {
+                                                putExtra("route", "meal_form")
+                                            }
+                                            context.startActivity(intent)
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "Add Exp", tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Text("Add Exp", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        // Animated Net Total Footer Row
+                        AnimatedVisibility(
+                            visible = filteredMeals.isNotEmpty(),
+                            enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                            exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                        ) {
+                            TableTotalRow(
+                                totalFilteredAmount = totalFilteredAmount,
+                                isDark = selectedTheme.isDark
                             )
                         }
                     }
-                    itemsIndexed(
-                        items = filteredMeals,
-                        key = { _, meal -> meal.id }
-                    ) { index, meal ->
-                        MealRow(
-                            index = index,
-                            meal = meal,
-                            onLongClick = { targetMeal ->
-                                selectedMealForAction = targetMeal
-                            }
-                        )
-                        if (index < filteredMeals.lastIndex) {
-                            Divider(color = Color.LightGray, thickness = 0.5.dp)
+                }
+
+                // Weekly Report Dialog
+                if (showWeeklyReport) {
+                    WeeklyReportDialog(
+                        weeklyItems = weeklyReportItems,
+                        onDismiss = { showWeeklyReport = false },
+                        onSelectWeek = { weekItem ->
+                            fromDate = formatDate(weekItem.weekStart.toDate())
+                            toDate = formatDate(weekItem.weekEnd.toDate())
+                            showWeeklyReport = false
                         }
-                    }
+                    )
                 }
 
-                // Weekly Report & + Add Exp Action Row Above Total Amount Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFFFF8E1))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = { showWeeklyReport = true },
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1565C0)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.DateRange, contentDescription = "Weekly Report", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Weekly Report", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    Button(
-                        onClick = {
-                            var handled = false
-                            try {
-                                onNavigateToAddExp()
-                                handled = true
-                            } catch (_: Exception) {}
-
-                            if (!handled) {
-                                val intent = android.content.Intent(context, MealActivity::class.java).apply {
-                                    putExtra("route", "meal_form")
-                                }
-                                context.startActivity(intent)
-                            }
+                // Color Theme Picker Dialog
+                if (showThemePicker) {
+                    SummaryThemePickerDialog(
+                        selectedTheme = selectedTheme,
+                        onSelectTheme = { theme ->
+                            selectedTheme = theme
+                            summaryPrefs.edit { putString("summary_color_theme", theme.name) }
+                            showThemePicker = false
                         },
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFF57C00)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add Exp", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add Exp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
+                        onDismiss = { showThemePicker = false }
+                    )
                 }
 
-                // Table Total Footer Row (Visible when list is active)
-                if (filteredMeals.isNotEmpty()) {
-                    Divider(color = Color.DarkGray, thickness = 1.dp)
-                    TableTotalRow(totalFilteredAmount = totalFilteredAmount)
+                // Quick Single-Date Calendar Picker Dialog
+                DateDialog(quickDateDialogState, "Select Date") { selectedDate ->
+                    val dateStr = formatDate(selectedDate.toDate())
+                    fromDate = dateStr
+                    toDate = dateStr
+                }
+
+                // Action Options Dialog (Long Press)
+                selectedMealForAction?.let { meal ->
+                    TransactionActionMenuDialog(
+                        meal = meal,
+                        onDismiss = { selectedMealForAction = null },
+                        onEdit = {
+                            mealToEdit = meal
+                            selectedMealForAction = null
+                        },
+                        onDelete = {
+                            mealToDelete = meal
+                            selectedMealForAction = null
+                        }
+                    )
+                }
+
+                // Edit Dialog
+                mealToEdit?.let { meal ->
+                    EditTransactionDialog(
+                        meal = meal,
+                        allMembers = allMembers,
+                        allMeals1 = allMeals,
+                        onDismiss = { mealToEdit = null },
+                        onSave = { updatedMeal ->
+                            viewModel.updateMeal1(updatedMeal)
+                            Toast.makeText(context, "Transaction updated successfully ✅", Toast.LENGTH_SHORT).show()
+                            DriveBackupManager.syncAutomatically(context)
+                            mealToEdit = null
+                        }
+                    )
+                }
+
+                // Delete Dialog
+                mealToDelete?.let { meal ->
+                    DeleteTransactionDialog(
+                        meal = meal,
+                        onDismiss = { mealToDelete = null },
+                        onConfirmDelete = {
+                            viewModel.deleteMeal1(meal)
+                            Toast.makeText(context, "Transaction deleted ✅", Toast.LENGTH_SHORT).show()
+                            DriveBackupManager.syncAutomatically(context)
+                            mealToDelete = null
+                        }
+                    )
                 }
             }
-            // Table End
-
-            // Weekly Report Dialog
-            if (showWeeklyReport) {
-                WeeklyReportDialog(
-                    weeklyItems = weeklyReportItems,
-                    onDismiss = { showWeeklyReport = false },
-                    onSelectWeek = { weekItem ->
-                        fromDate = formatDate(weekItem.weekStart.toDate())
-                        toDate = formatDate(weekItem.weekEnd.toDate())
-                        showWeeklyReport = false
-                    }
-                )
-            }
-
-            // Date Picker Dialogs
-            DateDialog(fromDateDialogState, "Select From Date") { selectedDate ->
-                fromDate = formatDate(selectedDate.toDate())
-            }
-
-            DateDialog(toDateDialogState, "Select To Date") { selectedDate ->
-                toDate = formatDate(selectedDate.toDate())
-            }
-
-            DateDialog(quickDateDialogState, "Select Date") { selectedDate ->
-                val dateStr = formatDate(selectedDate.toDate())
-                fromDate = dateStr
-                toDate = dateStr
-            }
-
-            // Action Options Dialog (Long Press)
-            selectedMealForAction?.let { meal ->
-                TransactionActionMenuDialog(
-                    meal = meal,
-                    onDismiss = { selectedMealForAction = null },
-                    onEdit = {
-                        mealToEdit = meal
-                        selectedMealForAction = null
-                    },
-                    onDelete = {
-                        mealToDelete = meal
-                        selectedMealForAction = null
-                    }
-                )
-            }
-
-            // Edit Dialog
-            mealToEdit?.let { meal ->
-                EditTransactionDialog(
-                    meal = meal,
-                    allMembers = allMembers,
-                    allMeals1 = allMeals,
-                    onDismiss = { mealToEdit = null },
-                    onSave = { updatedMeal ->
-                        viewModel.updateMeal1(updatedMeal)
-                        Toast.makeText(context, "Transaction updated successfully ✅", Toast.LENGTH_SHORT).show()
-                        DriveBackupManager.syncAutomatically(context)
-                        mealToEdit = null
-                    }
-                )
-            }
-
-            // Delete Dialog
-            mealToDelete?.let { meal ->
-                DeleteTransactionDialog(
-                    meal = meal,
-                    onDismiss = { mealToDelete = null },
-                    onConfirmDelete = {
-                        viewModel.deleteMeal1(meal)
-                        Toast.makeText(context, "Transaction deleted ✅", Toast.LENGTH_SHORT).show()
-                        DriveBackupManager.syncAutomatically(context)
-                        mealToDelete = null
-                    }
-                )
-            }
+            com.kushal.mealapp.GlobalCalculatorOverlay()
         }
-        com.kushal.mealapp.GlobalCalculatorOverlay()
     }
 }
 
 // --- Styled Components ---
 
 @Composable
-private fun TableHeaderRow() {
+private fun TableHeaderRow(headerColors: List<Color>) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFFE0F7FA)) // Light Blue Background
+            .background(Brush.horizontalGradient(headerColors))
             .padding(vertical = 8.dp, horizontal = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("S.No. / Date", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
-            Text("Name", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text("Item / Remark", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
-            Text("Amount (Rs.)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
-        }
+        Text("Transaction Details", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Amount (₹)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
     }
 }
 
@@ -654,75 +908,319 @@ private fun signedTransactionAmount(meal: Meal1): Double {
 }
 
 @Composable
-private fun MealRow(
-    index: Int,
-    meal: Meal1,
-    onLongClick: (Meal1) -> Unit
+private fun DateGroupHeaderRow(
+    dateStr: String,
+    headerBgColor: Color,
+    accentColor: Color,
+    isDark: Boolean = false
 ) {
-    val formattedDate = formatDate(meal.date)
-    val signedAmount = signedTransactionAmount(meal)
-    val isInflow = signedAmount >= 0
-    val formattedPrice = if (isInflow) {
-        formatCurrency(signedAmount)
-    } else {
-        "-${formatCurrency(abs(signedAmount))}"
+    val displayDate = remember(dateStr) {
+        runCatching {
+            val parsed = LocalDate.parse(dateStr)
+            parsed.format(DateTimeFormatter.ofPattern("EEE, dd MMM yyyy", Locale.getDefault()))
+        }.getOrDefault(dateStr)
     }
-    val amountColor = if (isInflow) Color(0xFF2E7D32) else Color(0xFFD32F2F)
+    val animatedBg by animateColorAsState(headerBgColor, tween(250), label = "dateHeaderBg")
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
-                onClick = {},
-                onLongClick = { onLongClick(meal) }
+            .background(animatedBg)
+            .border(
+                width = 0.5.dp,
+                color = if (isDark) Color(0xFF334155).copy(alpha = 0.75f) else Color(0xFFCBD5E1).copy(alpha = 0.6f)
             )
-            .padding(vertical = 8.dp, horizontal = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text((index + 1).toString(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-            Text(formattedDate, fontSize = 12.sp, color = Color.DarkGray)
-            Text(meal.name, fontSize = 14.sp, color = Color.Black)
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text(meal.item, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color(0xFF6A1B9A))
-            Text(meal.expenditure, fontSize = 12.sp, color = Color.Gray)
-            Text(formattedPrice, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = amountColor)
-        }
+        Icon(
+            imageVector = Icons.Default.DateRange,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = displayDate,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = accentColor
+        )
     }
 }
 
 @Composable
-private fun TableTotalRow(totalFilteredAmount: Double) {
-    val isPositive = totalFilteredAmount >= 0
-    val bgColor = if (isPositive) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)
-    val amountColor = if (isPositive) Color(0xFF2E7D32) else Color(0xFFD32F2F)
-    val formattedTotal = if (isPositive) {
-        formatCurrency(totalFilteredAmount)
+private fun SummaryThemePickerDialog(
+    selectedTheme: SummaryColorTheme,
+    onSelectTheme: (SummaryColorTheme) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        shape = RoundedCornerShape(20.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Palette,
+                    contentDescription = null,
+                    tint = Color(0xFFBE185D),
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "Choose Color Theme",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A)
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SummaryColorTheme.entries.forEach { theme ->
+                    val isSelected = theme == selectedTheme
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) Color(0xFFF0F9FF) else Color(0xFFF8FAFC),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 0.8.dp,
+                            color = if (isSelected) theme.accentColor else Color(0xFFCBD5E1)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectTheme(theme) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = theme.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    theme.dateHeaderBgColors.forEach { swatch ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch)
+                                                .border(0.6.dp, Color(0xFF94A3B8), CircleShape)
+                                        )
+                                    }
+                                }
+                            }
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(theme.accentColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun MealRow(
+    meal: Meal1,
+    rowBackground: Color,
+    isDark: Boolean = false,
+    onLongClick: (Meal1) -> Unit
+) {
+    val signedAmount = signedTransactionAmount(meal)
+    val isInflow = signedAmount >= 0
+    val isReceipt = meal.item.startsWith("Receipt", ignoreCase = true) || meal.item.equals("Deposit", ignoreCase = true)
+    val isTransferIn = meal.item.equals("Transfer In", ignoreCase = true)
+    val isTransferOut = meal.item.equals("Transfer Out", ignoreCase = true)
+
+    val badgeIcon = when {
+        isReceipt -> Icons.Default.ArrowDownward
+        isTransferIn || isTransferOut -> Icons.Default.SwapHoriz
+        else -> Icons.Default.ArrowUpward
+    }
+    val badgeColor = when {
+        isReceipt -> if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+        isTransferIn -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
+        isTransferOut -> if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+        else -> if (isDark) Color(0xFFFB7185) else Color(0xFFBE123C)
+    }
+    val badgeBg = when {
+        isReceipt -> if (isDark) Color(0xFF14532D).copy(alpha = 0.65f) else Color(0xFFDCFCE7)
+        isTransferIn -> if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.65f) else Color(0xFFE0F2FE)
+        isTransferOut -> if (isDark) Color(0xFF78350F).copy(alpha = 0.65f) else Color(0xFFFEF3C7)
+        else -> if (isDark) Color(0xFF881337).copy(alpha = 0.65f) else Color(0xFFFFE4E6)
+    }
+
+    val formattedPrice = if (isInflow) {
+        "+₹${formatCurrency(signedAmount)}"
     } else {
-        "-${formatCurrency(abs(totalFilteredAmount))}"
+        "-₹${formatCurrency(abs(signedAmount))}"
+    }
+    val animatedRowBg by animateColorAsState(rowBackground, tween(250), label = "mealRowBg")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(animatedRowBg)
+            .combinedClickable(
+                onClick = {},
+                onLongClick = { onLongClick(meal) }
+            )
+            .padding(vertical = 8.dp, horizontal = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = badgeIcon,
+                    contentDescription = null,
+                    tint = badgeColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = meal.item,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = if (isDark) Color(0xFF1E293B) else Color.White.copy(alpha = 0.78f)
+                    ) {
+                        Text(
+                            text = meal.name,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                if (meal.expenditure.isNotBlank()) {
+                    Text(
+                        text = meal.expenditure,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = formattedPrice,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = badgeColor,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun TableTotalRow(
+    totalFilteredAmount: Double,
+    isDark: Boolean = false
+) {
+    val isPositive = totalFilteredAmount >= 0
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            isDark && isPositive -> Color(0xFF064E3B)
+            isDark -> Color(0xFF7F1D1D)
+            isPositive -> Color(0xFFDCFCE7)
+            else -> Color(0xFFFEE2E2)
+        },
+        animationSpec = tween(220),
+        label = "totalBg"
+    )
+    val amountColor by animateColorAsState(
+        targetValue = when {
+            isDark && isPositive -> Color(0xFF6EE7B7)
+            isDark -> Color(0xFFFCA5A5)
+            isPositive -> Color(0xFF166534)
+            else -> Color(0xFF991B1B)
+        },
+        animationSpec = tween(220),
+        label = "totalColor"
+    )
+    val formattedTotal = if (isPositive) {
+        "+₹${formatCurrency(totalFilteredAmount)}"
+    } else {
+        "-₹${formatCurrency(abs(totalFilteredAmount))}"
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(bgColor)
-            .padding(vertical = 10.dp, horizontal = 12.dp),
+            .padding(vertical = 10.dp, horizontal = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Net Total Amount:",
-            fontSize = 16.sp,
+            text = "Net Total Amount",
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.Black
+            color = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
         )
         Text(
             text = formattedTotal,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.ExtraBold,
             color = amountColor
         )
     }
@@ -745,8 +1243,6 @@ private fun FilterControls(
     transactionTypeOptions: List<String>,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    fromDateDialogState: MaterialDialogState,
-    toDateDialogState: MaterialDialogState,
     quickDateDialogState: MaterialDialogState,
     onResetDates: () -> Unit
 ) {
@@ -756,150 +1252,111 @@ private fun FilterControls(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Quick Date Filter Tabs: Day | Week | Month | Year | All
+        // Row 1: Animated Segmented Date Tabs (Day | Week | Month | Year | All)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFF1F5F9))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             SummaryDateTab.entries.forEach { tab ->
                 val isSelected = activeDateTab == tab
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (isSelected) Color(0xFF1D4ED8) else Color(0xFFEFF6FF),
-                    border = BorderStroke(
-                        width = if (isSelected) 1.dp else 0.7.dp,
-                        color = if (isSelected) Color(0xFF1E3A8A) else Color(0xFF93C5FD)
-                    ),
+                val tabBg by animateColorAsState(
+                    targetValue = if (isSelected) Color(0xFF1D4ED8) else Color.Transparent,
+                    animationSpec = tween(200),
+                    label = "summaryTabBg"
+                )
+                val tabFg by animateColorAsState(
+                    targetValue = if (isSelected) Color.White else Color(0xFF334155),
+                    animationSpec = tween(200),
+                    label = "summaryTabFg"
+                )
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(30.dp)
-                        .clickable { onSelectDateTab(tab) }
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(tabBg)
+                        .clickable { onSelectDateTab(tab) },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = tab.label,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSelected) Color.White else Color(0xFF1E3A8A)
-                        )
-                    }
+                    Text(
+                        text = tab.label,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = tabFg,
+                        maxLines = 1
+                    )
                 }
             }
         }
 
-        // Compact Colorful Calendar Chips + Search Icon + Reset Row (30dp height)
+        // Row 2: Name | Item | Type + Quick Date + Search Icon + Reset (No From/To!)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // From Date Chip
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFFECFDF5),
-                border = BorderStroke(1.dp, Color(0xFF34D399)),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(30.dp)
-                    .clickable { fromDateDialogState.show() }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 5.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DateRange,
-                        contentDescription = "From Date",
-                        modifier = Modifier.size(12.dp),
-                        tint = Color(0xFF047857)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = if (fromDate.isEmpty()) "From" else fromDate,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF065F46),
-                        maxLines = 1
-                    )
-                }
-            }
+            MultiSelectDropdownFilter(
+                label = "Name",
+                selectedValues = selectedNames,
+                options = uniqueNames,
+                onValuesSelected = onNamesSelected,
+                modifier = Modifier.weight(1f),
+                accentColor = Color(0xFF2563EB),
+                chipBackgroundColor = Color(0xFFEFF6FF)
+            )
 
-            // To Date Chip
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFFF0FDF4),
-                border = BorderStroke(1.dp, Color(0xFF4ADE80)),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(30.dp)
-                    .clickable { toDateDialogState.show() }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 5.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DateRange,
-                        contentDescription = "To Date",
-                        modifier = Modifier.size(12.dp),
-                        tint = Color(0xFF15803D)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = if (toDate.isEmpty()) "To" else toDate,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF166534),
-                        maxLines = 1
-                    )
-                }
-            }
+            MultiSelectDropdownFilter(
+                label = "Item",
+                selectedValues = selectedItems,
+                options = uniqueItems,
+                onValuesSelected = onItemsSelected,
+                modifier = Modifier.weight(1f),
+                accentColor = Color(0xFF7C3AED),
+                chipBackgroundColor = Color(0xFFF5F3FF)
+            )
 
-            // Quick Single-Date Calendar Button
+            MultiSelectDropdownFilter(
+                label = "Type",
+                selectedValues = selectedTypes,
+                options = transactionTypeOptions,
+                onValuesSelected = onTypesSelected,
+                modifier = Modifier.weight(1f),
+                accentColor = Color(0xFFDB2777),
+                chipBackgroundColor = Color(0xFFFDF2F8)
+            )
+
+            // Quick Single-Date Calendar Icon Button
             Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = if (isSingleDateSelected) Color(0xFF1D4ED8) else Color(0xFFE0F2FE),
                 border = BorderStroke(1.dp, if (isSingleDateSelected) Color(0xFF1E3A8A) else Color(0xFF38BDF8)),
                 modifier = Modifier
-                    .height(30.dp)
+                    .size(32.dp)
                     .clickable { quickDateDialogState.show() }
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 7.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.DateRange,
-                        contentDescription = "Quick Date",
-                        modifier = Modifier.size(13.dp),
+                        contentDescription = "Pick Date",
+                        modifier = Modifier.size(16.dp),
                         tint = if (isSingleDateSelected) Color.White else Color(0xFF0369A1)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = "Date",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSingleDateSelected) Color.White else Color(0xFF0369A1)
                     )
                 }
             }
 
-            // Search Magnifier Icon Button (toggles expandable search box)
+            // Search Magnifier Icon Button
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = if (showSearchBar) Color(0xFF1D4ED8) else Color(0xFFEDE9FE),
-                border = BorderStroke(1.dp, if (showSearchBar) Color(0xFF1E3A8A) else Color(0xFFA78BFA)),
+                color = if (showSearchBar) Color(0xFF6D28D9) else Color(0xFFEDE9FE),
+                border = BorderStroke(1.dp, if (showSearchBar) Color(0xFF5B21B6) else Color(0xFFA78BFA)),
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(32.dp)
                     .clickable {
                         if (showSearchBar) {
                             isSearchExpanded = false
@@ -919,13 +1376,13 @@ private fun FilterControls(
                 }
             }
 
-            // Reset Button
+            // Reset Icon Button
             Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = Color(0xFFFFF1F2),
                 border = BorderStroke(1.dp, Color(0xFFFB7185)),
                 modifier = Modifier
-                    .height(30.dp)
+                    .size(32.dp)
                     .clickable {
                         onResetDates()
                         onNamesSelected(setOf(ALL_OPTION))
@@ -935,15 +1392,47 @@ private fun FilterControls(
                         isSearchExpanded = false
                     }
             ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 7.dp),
-                    contentAlignment = Alignment.Center
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Reset filters",
+                        modifier = Modifier.size(16.dp),
+                        tint = Color(0xFFBE123C)
+                    )
+                }
+            }
+        }
+
+        // Subtle active date indicator when a specific date or custom week is picked
+        AnimatedVisibility(
+            visible = activeDateTab == null && (fromDate.isNotEmpty() || toDate.isNotEmpty()),
+            enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
+        ) {
+            val rangeLabel = if (fromDate == toDate) "Showing date: $fromDate" else "Showing range: $fromDate – $toDate"
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFFEFF6FF),
+                border = BorderStroke(0.6.dp, Color(0xFF93C5FD)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Text(
+                        text = "📅 $rangeLabel",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF1E3A8A)
+                    )
                     Text(
                         text = "Reset",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFBE123C)
+                        color = Color(0xFF1D4ED8),
+                        modifier = Modifier.clickable { onResetDates() }
                     )
                 }
             }
@@ -1013,36 +1502,6 @@ private fun FilterControls(
                 }
             }
         }
-
-        // Multi-Select Dropdowns Row (Slim 34dp Pill Dropdowns)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            MultiSelectDropdownFilter(
-                label = "Name",
-                selectedValues = selectedNames,
-                options = uniqueNames,
-                onValuesSelected = onNamesSelected,
-                modifier = Modifier.weight(1f)
-            )
-
-            MultiSelectDropdownFilter(
-                label = "Item",
-                selectedValues = selectedItems,
-                options = uniqueItems,
-                onValuesSelected = onItemsSelected,
-                modifier = Modifier.weight(1f)
-            )
-
-            MultiSelectDropdownFilter(
-                label = "Type",
-                selectedValues = selectedTypes,
-                options = transactionTypeOptions,
-                onValuesSelected = onTypesSelected,
-                modifier = Modifier.weight(1f)
-            )
-        }
     }
 }
 
@@ -1052,114 +1511,257 @@ fun MultiSelectDropdownFilter(
     selectedValues: Set<String>,
     options: List<String>,
     onValuesSelected: (Set<String>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color(0xFF2563EB),
+    chipBackgroundColor: Color = Color(0xFFEFF6FF)
 ) {
     var expanded by remember { mutableStateOf(false) }
 
     val actualOptions = remember(options) { options.filter { it != ALL_OPTION } }
-
+    val selectedActuals = remember(selectedValues, actualOptions) {
+        selectedValues.filter { it != ALL_OPTION && it in actualOptions }
+    }
     val isAllSelected = remember(selectedValues, actualOptions) {
         ALL_OPTION in selectedValues || (actualOptions.isNotEmpty() && selectedValues.containsAll(actualOptions))
     }
+    val isFiltered = !isAllSelected
+    val selectedCount = if (isAllSelected) actualOptions.size else selectedActuals.size
 
-    val displayText = remember(selectedValues, isAllSelected, actualOptions) {
+    val chipLabel = remember(label, selectedActuals, isAllSelected) {
         if (isAllSelected) {
-            ALL_OPTION
+            "$label: All"
         } else {
-            val selectedActuals = selectedValues.filter { it != ALL_OPTION }
             when (selectedActuals.size) {
-                0 -> "None"
+                0 -> "$label: 0"
                 1 -> selectedActuals.first()
-                else -> "${selectedActuals.size} selected"
+                else -> "$label (${selectedActuals.size})"
             }
         }
     }
 
+    val chipBg by animateColorAsState(
+        targetValue = if (expanded || isFiltered) accentColor.copy(alpha = 0.14f) else chipBackgroundColor,
+        animationSpec = tween(180),
+        label = "filterChipBg"
+    )
+    val chipBorderColor by animateColorAsState(
+        targetValue = if (expanded || isFiltered) accentColor.copy(alpha = 0.65f) else accentColor.copy(alpha = 0.28f),
+        animationSpec = tween(180),
+        label = "filterChipBorder"
+    )
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "filterArrowRotation"
+    )
+
     Box(modifier = modifier.wrapContentSize(Alignment.TopStart)) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFB0BEC5)),
+            shape = RoundedCornerShape(10.dp),
+            color = chipBg,
+            border = BorderStroke(1.dp, chipBorderColor),
+            elevation = if (expanded) 2.dp else 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
+                .height(30.dp)
                 .clickable { expanded = !expanded }
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp),
+                    .padding(start = 7.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "$label: $displayText",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF1C313A),
-                    maxLines = 1
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (isFiltered) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                        )
+                    }
+                    Text(
+                        text = chipLabel,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (isFiltered) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isFiltered) accentColor else Color(0xFF1E293B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Icon(
-                    imageVector = Icons.Filled.ArrowDropDown,
+                    imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = Color(0xFF455A64)
+                    modifier = Modifier
+                        .size(16.dp)
+                        .rotate(arrowRotation),
+                    tint = accentColor
                 )
             }
         }
 
-        DropdownMenu(
+        androidx.compose.material3.DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 280.dp)
+            shape = RoundedCornerShape(14.dp),
+            containerColor = Color.White,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .widthIn(min = 168.dp, max = 236.dp)
+                .heightIn(max = 276.dp)
         ) {
-            options.forEach { option ->
-                val isItemChecked = if (option == ALL_OPTION) {
-                    isAllSelected
-                } else {
-                    isAllSelected || option in selectedValues
+            // Compact themed header with count & quick All/Clear action
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(accentColor.copy(alpha = 0.08f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                    if (actualOptions.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(accentColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "$selectedCount/${actualOptions.size}",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor
+                            )
+                        }
+                    }
                 }
-
-                DropdownMenuItem(
-                    onClick = {
-                        if (option == ALL_OPTION) {
+                Text(
+                    text = if (isAllSelected) "Clear" else "Select all",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
                             if (isAllSelected) {
                                 onValuesSelected(emptySet())
                             } else {
                                 onValuesSelected((actualOptions + ALL_OPTION).toSet())
                             }
-                        } else {
-                            if (isAllSelected) {
-                                val newSet = actualOptions.filter { it != option }.toMutableSet()
-                                onValuesSelected(newSet)
-                            } else {
-                                val newSet = selectedValues.filter { it != ALL_OPTION }.toMutableSet()
-                                if (isItemChecked) {
-                                    newSet.remove(option)
-                                } else {
-                                    newSet.add(option)
-                                }
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
 
-                                if (actualOptions.isNotEmpty() && newSet.containsAll(actualOptions)) {
-                                    newSet.add(ALL_OPTION)
+            Divider(color = accentColor.copy(alpha = 0.14f), thickness = 0.6.dp)
+            Spacer(modifier = Modifier.height(3.dp))
+
+            options.forEachIndexed { index, option ->
+                val isAllRow = option == ALL_OPTION
+                val isItemChecked = if (isAllRow) {
+                    isAllSelected
+                } else {
+                    isAllSelected || option in selectedValues
+                }
+                val rowBg by animateColorAsState(
+                    targetValue = if (isItemChecked) accentColor.copy(alpha = 0.09f) else Color.Transparent,
+                    animationSpec = tween(140),
+                    label = "dropdownRowBg"
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(rowBg)
+                        .clickable {
+                            if (isAllRow) {
+                                if (isAllSelected) {
+                                    onValuesSelected(emptySet())
+                                } else {
+                                    onValuesSelected((actualOptions + ALL_OPTION).toSet())
                                 }
-                                onValuesSelected(newSet)
+                            } else {
+                                if (isAllSelected) {
+                                    val newSet = actualOptions.filter { it != option }.toMutableSet()
+                                    onValuesSelected(newSet)
+                                } else {
+                                    val newSet = selectedValues.filter { it != ALL_OPTION }.toMutableSet()
+                                    if (isItemChecked) {
+                                        newSet.remove(option)
+                                    } else {
+                                        newSet.add(option)
+                                    }
+                                    if (actualOptions.isNotEmpty() && newSet.containsAll(actualOptions)) {
+                                        newSet.add(ALL_OPTION)
+                                    }
+                                    onValuesSelected(newSet)
+                                }
                             }
                         }
-                    }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (isItemChecked) accentColor else Color.White)
+                            .border(
+                                width = 1.dp,
+                                color = if (isItemChecked) accentColor else Color(0xFFCBD5E1),
+                                shape = RoundedCornerShape(5.dp)
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Checkbox(
-                            checked = isItemChecked,
-                            onCheckedChange = null
-                        )
-                        Text(text = option, fontSize = 12.sp)
+                        if (isItemChecked) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
                     }
+                    Text(
+                        text = option,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isItemChecked || isAllRow) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isItemChecked) Color(0xFF0F172A) else Color(0xFF334155),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (isAllRow && index < options.lastIndex) {
+                    Divider(
+                        color = Color(0xFFE2E8F0),
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
                 }
             }
+            Spacer(modifier = Modifier.height(3.dp))
         }
     }
 }

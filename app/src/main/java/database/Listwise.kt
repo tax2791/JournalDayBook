@@ -37,8 +37,6 @@ import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +66,8 @@ private const val ALL_OPTION = "All"
 @Composable
 fun Listwise(
     viewModel: MealViewModel,
-    onNavigateToAddExp: () -> Unit = {}
+    onNavigateToAddExp: () -> Unit = {},
+    isEmbedded: Boolean = false
 ) {
     val allMeals1 by viewModel.allMeals1.observeAsState(emptyList())
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
@@ -290,18 +289,25 @@ fun getTransactionDelta(meal: Meal1): Double {
     val context = LocalContext.current
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding(),
+        modifier = if (isEmbedded) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+        },
+        containerColor = if (isEmbedded) Color.Transparent else androidx.compose.material3.MaterialTheme.colorScheme.background,
         bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colors.background)
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                BannerAdView()
+            if (!isEmbedded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colors.background)
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    BannerAdView()
+                }
             }
         }
     ) { innerPadding ->
@@ -309,92 +315,22 @@ fun getTransactionDelta(meal: Meal1): Double {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(12.dp)
+                .padding(horizontal = 12.dp, vertical = if (isEmbedded) 4.dp else 12.dp)
         ) {
-            // Header Bar & Action Buttons
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Listwise Report",
-                    style = MaterialTheme.typography.h6,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF0D47A1)
+            // Smart AI Math Expression Calculation Box (shown inline only when standalone; combined view provides toggle icon in top bar)
+            if (!isEmbedded) {
+                com.kushal.mealapp.SmartMathCalculationBoxShared(
+                    mealViewModel = viewModel,
+                    title = "Free AI Math Expression Box",
+                    cardBg = Color(0xFFF3E5F5),
+                    borderColor = Color(0xFFCE93D8),
+                    accentColor = Color(0xFF6A1B9A),
+                    digitBg = Color(0xFFE1BEE7),
+                    digitTextColor = Color(0xFF4A148C)
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Export PDF Button
-                    Button(
-                        onClick = {
-                            if (filteredMeals.isEmpty()) {
-                                Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val pdfFile = MemberReportExporter.exportSummaryToPdf(
-                                    context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
-                                )
-                                if (pdfFile != null) {
-                                    Toast.makeText(context, "Report PDF Exported ✅", Toast.LENGTH_SHORT).show()
-                                    MemberReportExporter.shareOrOpenFile(
-                                        context, pdfFile, "application/pdf", "Share Listwise PDF"
-                                    )
-                                } else {
-                                    Toast.makeText(context, "Failed to export PDF", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFD32F2F))
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = "PDF", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("PDF", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    // Export Excel Button
-                    Button(
-                        onClick = {
-                            if (filteredMeals.isEmpty()) {
-                                Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val csvFile = MemberReportExporter.exportSummaryToExcelCsv(
-                                    context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
-                                )
-                                if (csvFile != null) {
-                                    Toast.makeText(context, "Report Excel CSV Exported ✅", Toast.LENGTH_SHORT).show()
-                                    MemberReportExporter.shareOrOpenFile(
-                                        context, csvFile, "text/csv", "Share Listwise Excel CSV"
-                                    )
-                                } else {
-                                    Toast.makeText(context, "Failed to export Excel CSV", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF2E7D32))
-                    ) {
-                        Icon(Icons.Default.TableChart, contentDescription = "Excel", tint = Color.White, modifier = Modifier.height(16.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("Excel", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                Spacer(modifier = Modifier.height(6.dp))
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Smart AI Math Expression Calculation Box
-            com.kushal.mealapp.SmartMathCalculationBoxShared(
-                mealViewModel = viewModel,
-                title = "Free AI Math Expression Box",
-                cardBg = Color(0xFFF3E5F5),
-                borderColor = Color(0xFFCE93D8),
-                accentColor = Color(0xFF6A1B9A),
-                digitBg = Color(0xFFE1BEE7),
-                digitTextColor = Color(0xFF4A148C)
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
 
             // Filter Controls (identical to SummaryTable)
             FilterControlsListwise(
@@ -417,45 +353,90 @@ fun getTransactionDelta(meal: Meal1): Double {
                 }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Grouping Mode Switcher Pill
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                backgroundColor = Color.White,
-                elevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
+            // Grouping Mode Switcher Pill + Compact Export Icon Menu
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    backgroundColor = Color.White,
+                    elevation = 2.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    val modes = listOf("DATE" to "📅 Date-Wise", "ITEM" to "🏷️ Item-Wise", "NAME" to "👤 Account-Wise")
-                    modes.forEach { (modeKey, modeTitle) ->
-                        val isSelected = groupingMode == modeKey
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) Color(0xFF1565C0) else Color.Transparent)
-                                .clickable { groupingMode = modeKey },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = modeTitle,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = if (isSelected) Color.White else Color(0xFF0D47A1)
-                            )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val modes = listOf("DATE" to "📅 Date", "ITEM" to "🏷️ Item", "NAME" to "👤 Account")
+                        modes.forEach { (modeKey, modeTitle) ->
+                            val isSelected = groupingMode == modeKey
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (isSelected) Color(0xFF1565C0) else Color.Transparent)
+                                    .clickable { groupingMode = modeKey },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = modeTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                    color = if (isSelected) Color.White else Color(0xFF0D47A1),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
+
+                // Compact Export Icon Menu (PDF / Excel)
+                ExportMenuButton(
+                    onExportPdf = {
+                        if (filteredMeals.isEmpty()) {
+                            Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val pdfFile = MemberReportExporter.exportSummaryToPdf(
+                                context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
+                            )
+                            if (pdfFile != null) {
+                                Toast.makeText(context, "Report PDF Exported ✅", Toast.LENGTH_SHORT).show()
+                                MemberReportExporter.shareOrOpenFile(
+                                    context, pdfFile, "application/pdf", "Share Listwise PDF"
+                                )
+                            } else {
+                                Toast.makeText(context, "Failed to export PDF", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onExportExcel = {
+                        if (filteredMeals.isEmpty()) {
+                            Toast.makeText(context, "No transactions to export", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val csvFile = MemberReportExporter.exportSummaryToExcelCsv(
+                                context, filteredMeals, fromDate, toDate, nameFilterDisplay, itemFilterDisplay
+                            )
+                            if (csvFile != null) {
+                                Toast.makeText(context, "Report Excel CSV Exported ✅", Toast.LENGTH_SHORT).show()
+                                MemberReportExporter.shareOrOpenFile(
+                                    context, csvFile, "text/csv", "Share Listwise Excel CSV"
+                                )
+                            } else {
+                                Toast.makeText(context, "Failed to export Excel CSV", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Listwise Grouped Table Container
             Column(
