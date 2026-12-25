@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +38,12 @@ import androidx.navigation.NavHostController
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.GlobalCalculatorOverlay
 import androidx.core.content.edit
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.kushal.mealapp.GoogleSignInActivity
 import kotlinx.coroutines.launch
 
@@ -78,7 +85,99 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
     val isProUser = sharedPrefs.getBoolean("isProVersion", false)
     val mealPrefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
     var showSudokuOnDashboard by remember {
-        mutableStateOf(mealPrefs.getBoolean("show_dashboard_sudoku", true))
+        mutableStateOf(mealPrefs.getBoolean("show_dashboard_sudoku", false))
+    }
+
+    // Rewarded Ad gate when a free user enables Sudoku 9×9 from the side drawer
+    var showSudokuUnlockAdDialog by remember { mutableStateOf(false) }
+    var sudokuUnlockAd by remember { mutableStateOf<RewardedAd?>(null) }
+    var isLoadingUnlockAd by remember { mutableStateOf(false) }
+    var unlockAdError by remember { mutableStateOf<String?>(null) }
+
+    fun loadSudokuUnlockAd() {
+        if (isProUser || isLoadingUnlockAd || sudokuUnlockAd != null) return
+        isLoadingUnlockAd = true
+        unlockAdError = null
+        RewardedAd.load(
+            context.applicationContext,
+            rewardedAdUnitId(),
+            AdRequest.Builder().build(),
+            object : RewardedAdLoadCallback() {
+                override fun onAdLoaded(ad: RewardedAd) {
+                    isLoadingUnlockAd = false
+                    unlockAdError = null
+                    sudokuUnlockAd = ad
+                }
+
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    isLoadingUnlockAd = false
+                    sudokuUnlockAd = null
+                    unlockAdError = "Ad unavailable right now"
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(isProUser, showSudokuOnDashboard) {
+        if (!isProUser && !showSudokuOnDashboard) {
+            loadSudokuUnlockAd()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { sudokuUnlockAd = null }
+    }
+
+    fun enableSudokuDirectly() {
+        showSudokuOnDashboard = true
+        mealPrefs.edit { putBoolean("show_dashboard_sudoku", true) }
+        scope.launch { drawerState.close() }
+    }
+
+    fun onSudokuToggleRequested(enable: Boolean) {
+        if (!enable) {
+            showSudokuOnDashboard = false
+            mealPrefs.edit { putBoolean("show_dashboard_sudoku", false) }
+        } else if (isProUser) {
+            enableSudokuDirectly()
+        } else {
+            loadSudokuUnlockAd()
+            showSudokuUnlockAdDialog = true
+        }
+    }
+
+    fun showUnlockAdForSudoku() {
+        val activity = context.findHostActivity()
+        val ad = sudokuUnlockAd
+        if (activity == null) {
+            Toast.makeText(context, "Unable to show ad right now", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (ad == null) {
+            loadSudokuUnlockAd()
+            Toast.makeText(context, "Loading ad, please try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                sudokuUnlockAd = null
+                if (!showSudokuOnDashboard) loadSudokuUnlockAd()
+            }
+
+            override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                sudokuUnlockAd = null
+                Toast.makeText(context, "Could not display ad", Toast.LENGTH_SHORT).show()
+                loadSudokuUnlockAd()
+            }
+        }
+
+        showSudokuUnlockAdDialog = false
+        sudokuUnlockAd = null
+        ad.show(activity) {
+            enableSudokuDirectly()
+            Toast.makeText(context, "Sudoku 9×9 unlocked! Enjoy 🎉", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun onAddMemberClicked() {
@@ -281,9 +380,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                         .padding(horizontal = 14.dp, vertical = 2.dp)
                         .fillMaxWidth()
                         .clickable {
-                            val next = !showSudokuOnDashboard
-                            showSudokuOnDashboard = next
-                            mealPrefs.edit { putBoolean("show_dashboard_sudoku", next) }
+                            onSudokuToggleRequested(!showSudokuOnDashboard)
                         }
                 ) {
                     Row(
@@ -307,7 +404,11 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                                     color = Color(0xFF0F172A)
                                 )
                                 Text(
-                                    text = "Show on dashboard",
+                                    text = if (!showSudokuOnDashboard && !isProUser) {
+                                        "Watch ad to enable"
+                                    } else {
+                                        "Show on dashboard"
+                                    },
                                     fontSize = 10.5.sp,
                                     color = Color(0xFF64748B)
                                 )
@@ -316,8 +417,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                         Switch(
                             checked = showSudokuOnDashboard,
                             onCheckedChange = { enabled ->
-                                showSudokuOnDashboard = enabled
-                                mealPrefs.edit { putBoolean("show_dashboard_sudoku", enabled) }
+                                onSudokuToggleRequested(enabled)
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
@@ -651,6 +751,100 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     dismissButton = {
                         TextButton(onClick = { showProLimitDialog = false }) {
                             Text("Cancel", color = Color(0xFF64748B))
+                        }
+                    }
+                )
+            }
+
+            // Rewarded Ad Confirmation Dialog to enable Sudoku 9×9 (free users only)
+            if (showSudokuUnlockAdDialog) {
+                AlertDialog(
+                    onDismissRequest = { showSudokuUnlockAdDialog = false },
+                    containerColor = Color.White,
+                    shape = RoundedCornerShape(20.dp),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("🧩 ", fontSize = 20.sp)
+                            Text(
+                                text = "Unlock Sudoku 9×9",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = Color(0xFF0F172A)
+                            )
+                        }
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Watch a short ad to enable Sudoku 9×9 on your dashboard, or upgrade to PRO for instant ad-free access.",
+                                fontSize = 13.sp,
+                                color = Color(0xFF475569)
+                            )
+                            when {
+                                isLoadingUnlockAd -> Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color(0xFF2563EB)
+                                    )
+                                    Text(
+                                        text = "Loading ad…",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFF64748B)
+                                    )
+                                }
+                                unlockAdError != null -> Text(
+                                    text = unlockAdError!!,
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFFBE123C),
+                                    fontWeight = FontWeight.Medium
+                                )
+                                sudokuUnlockAd != null -> Text(
+                                    text = "Tap Watch Ad below.",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF15803D),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { showUnlockAdForSudoku() },
+                            enabled = sudokuUnlockAd != null,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isLoadingUnlockAd) "Loading…" else "Watch Ad",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    showSudokuUnlockAdDialog = false
+                                    context.startActivity(Intent(context, com.kushal.mealapp.ProBillingActivity::class.java))
+                                }
+                            ) {
+                                Text("PRO", fontWeight = FontWeight.Bold, color = Color(0xFF1D4ED8))
+                            }
+                            TextButton(onClick = { showSudokuUnlockAdDialog = false }) {
+                                Text("Cancel", color = Color(0xFF64748B))
+                            }
                         }
                     }
                 )

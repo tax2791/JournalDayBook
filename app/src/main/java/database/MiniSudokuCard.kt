@@ -80,10 +80,10 @@ private const val TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/522435
 // Live AdMob Rewarded Ad unit ID for release builds
 private const val LIVE_REWARDED_AD_UNIT_ID = "ca-app-pub-8250990399942328/5942089098"
 
-private fun rewardedAdUnitId(): String =
+internal fun rewardedAdUnitId(): String =
     if (BuildConfig.DEBUG) TEST_REWARDED_AD_UNIT_ID else LIVE_REWARDED_AD_UNIT_ID
 
-private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+internal tailrec fun Context.findHostActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findHostActivity()
     else -> null
@@ -716,7 +716,7 @@ fun MiniSudokuCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Watch a short rewarded video ad to reveal 1 cell, or upgrade to PRO for unlimited ad-free hints.",
+                        text = "Watch a short ad to reveal 1 cell, or upgrade to PRO for unlimited ad-free hints.",
                         fontSize = 12.5.sp,
                         color = Color(0xFF475569)
                     )
