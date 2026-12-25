@@ -1,5 +1,6 @@
 package com.kushal.mealapp
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -80,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -524,10 +526,13 @@ private fun ConverterDrawerItem(
 
 @Composable
 fun EMICalculatorContent() {
+    val context = LocalContext.current
     var principal by remember { mutableStateOf("") }
     var interest by remember { mutableStateOf("") }
     var tenureMonths by remember { mutableStateOf("") }
     var resultData by remember { mutableStateOf<EMIResultData?>(null) }
+    var lastCalcRate by remember { mutableStateOf(0.0) }
+    var lastCalcTenure by remember { mutableStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -587,6 +592,8 @@ fun EMICalculatorContent() {
                             val computed = computeEMI(principal, interest, tenureMonths)
                             if (computed != null) {
                                 resultData = computed
+                                lastCalcRate = interest.toDoubleOrNull() ?: 0.0
+                                lastCalcTenure = tenureMonths.toIntOrNull() ?: computed.breakdown.size
                                 errorMessage = null
                             } else {
                                 errorMessage = "Please enter valid positive numbers."
@@ -624,13 +631,56 @@ fun EMICalculatorContent() {
                     backgroundColor = Color(0xFF0D47A1)
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
-                        Text("Monthly Installment", color = Color(0xFF90CAF9), fontSize = 13.sp)
-                        Text(
-                            text = "₹${"%.2f".format(animatedEMI)}",
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Monthly Installment", color = Color(0xFF90CAF9), fontSize = 13.sp)
+                                Text(
+                                    text = "₹${"%.2f".format(animatedEMI)}",
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            }
+
+                            database.ExportMenuButton(
+                                onExportPdf = {
+                                    val pdfFile = EmiReportExporter.exportToPdf(
+                                        context = context,
+                                        annualRatePercent = lastCalcRate,
+                                        tenureMonths = lastCalcTenure,
+                                        data = data
+                                    )
+                                    if (pdfFile != null) {
+                                        Toast.makeText(context, "EMI PDF Exported ✅", Toast.LENGTH_SHORT).show()
+                                        database.MemberReportExporter.shareOrOpenFile(
+                                            context, pdfFile, "application/pdf", "Share EMI Report PDF"
+                                        )
+                                    } else {
+                                        Toast.makeText(context, "Failed to export EMI PDF", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onExportExcel = {
+                                    val csvFile = EmiReportExporter.exportToExcelCsv(
+                                        context = context,
+                                        annualRatePercent = lastCalcRate,
+                                        tenureMonths = lastCalcTenure,
+                                        data = data
+                                    )
+                                    if (csvFile != null) {
+                                        Toast.makeText(context, "EMI Excel CSV Exported ✅", Toast.LENGTH_SHORT).show()
+                                        database.MemberReportExporter.shareOrOpenFile(
+                                            context, csvFile, "text/csv", "Share EMI Report CSV"
+                                        )
+                                    } else {
+                                        Toast.makeText(context, "Failed to export EMI Excel CSV", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
+                        }
                         Spacer(modifier = Modifier.height(12.dp))
                         Divider(color = Color.White.copy(alpha = 0.2f))
                         Spacer(modifier = Modifier.height(12.dp))
