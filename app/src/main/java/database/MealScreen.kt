@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.GlobalCalculatorOverlay
+import androidx.core.content.edit
 import com.kushal.mealapp.GoogleSignInActivity
 import kotlinx.coroutines.launch
 
@@ -75,6 +76,10 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
     var showProLimitDialog by remember { mutableStateOf(false) }
     val sharedPrefs = remember(context) { context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE) }
     val isProUser = sharedPrefs.getBoolean("isProVersion", false)
+    val mealPrefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
+    var showSudokuOnDashboard by remember {
+        mutableStateOf(mealPrefs.getBoolean("show_dashboard_sudoku", true))
+    }
 
     fun onAddMemberClicked() {
         if (!isProUser && allMembers.size >= 10) {
@@ -262,6 +267,68 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
                 )
 
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = Color(0xFFE9D5FF)
+                )
+
+                // Toggle Switch: Show / Hide Sudoku 9×9 on Expenses Dashboard
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, CardGlassBorderBrush),
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                        .fillMaxWidth()
+                        .clickable {
+                            val next = !showSudokuOnDashboard
+                            showSudokuOnDashboard = next
+                            mealPrefs.edit { putBoolean("show_dashboard_sudoku", next) }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("🧩", fontSize = 18.sp)
+                            Column {
+                                Text(
+                                    text = "Sudoku 9×9",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Text(
+                                    text = "Show on dashboard",
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = showSudokuOnDashboard,
+                            onCheckedChange = { enabled ->
+                                showSudokuOnDashboard = enabled
+                                mealPrefs.edit { putBoolean("show_dashboard_sudoku", enabled) }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Color(0xFF2563EB),
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = Color(0xFFCBD5E1)
+                            )
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.weight(1f))
 
                 // Soft Pink-Blue Footer Mode Chip
@@ -406,14 +473,21 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     )
                 },
                 bottomBar = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFFEAF4FF).copy(alpha = 0.92f))
-                            .padding(vertical = 3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        BannerAdView()
+                    if (!isProUser) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFEAF4FF).copy(alpha = 0.94f)),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            HorizontalDivider(
+                                color = Color(0xFFCBD5E1).copy(alpha = 0.7f),
+                                thickness = 0.8.dp
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            BannerAdView()
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
                     }
                 }
             ) { paddingValues ->
@@ -518,28 +592,13 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                                 onClick = { navController.navigate("group_expenses") }
                             )
                         }
-                    }
 
-                    // Sleek Frosted Disclaimer Strip
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.White.copy(alpha = 0.78f),
-                        border = BorderStroke(1.dp, CardGlassBorderBrush),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("💡", fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp))
-                            Text(
-                                text = "Offline data is stored on this device. Back up to Google Drive to keep it safe.",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = Color(0xFF475569)
-                            )
+                        // ==================== PART 3: SUDOKU 9x9 (TOGGLEABLE FROM SIDE DRAWER) ====================
+                        if (showSudokuOnDashboard) {
+                            item(span = { GridItemSpan(2) }) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                MiniSudokuCard(isProUser = isProUser)
+                            }
                         }
                     }
                 }

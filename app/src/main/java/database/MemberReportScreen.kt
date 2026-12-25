@@ -239,20 +239,6 @@ fun MemberReportScreen(
                             Icon(Icons.Default.DateRange, contentDescription = "Select To Date", modifier = Modifier.size(14.dp))
                         }
 
-                        // Calculator Pill
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFEEF2FF),
-                            border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clickable { com.kushal.mealapp.FloatingCalculatorState.show() }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text("🧮", fontSize = 15.sp)
-                            }
-                        }
-
                         // Compact Export Icon Menu (PDF / Excel)
                         ExportMenuButton(
                             onExportPdf = {

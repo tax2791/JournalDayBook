@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -659,7 +660,15 @@ val cardThemes = listOf(
     NotePalette(Color(0xFFF3E5F5), Color(0xFFCE93D8), Color(0xFF4A148C), Color(0xFF9C27B0).copy(alpha = 0.2f), Color(0xFF7B1FA2), "Soft Purple 💜"),
     NotePalette(Color(0xFFE0F7FA), Color(0xFF80DEEA), Color(0xFF004D40), Color(0xFF00BCD4).copy(alpha = 0.2f), Color(0xFF00838F), "Soft Cyan 🩵"),
     NotePalette(Color(0xFFFFFDE7), Color(0xFFFFF59D), Color(0xFFF57F17), Color(0xFFFFEB3B).copy(alpha = 0.25f), Color(0xFFF57F17), "Sunshine ☀️"),
-    NotePalette(Color(0xFF1E293B), Color(0xFF334155), Color(0xFFF8FAFC), Color(0xFF3B82F6).copy(alpha = 0.25f), Color(0xFF60A5FA), "Dark Midnight 🖤")
+    NotePalette(Color(0xFF1E293B), Color(0xFF334155), Color(0xFFF8FAFC), Color(0xFF3B82F6).copy(alpha = 0.25f), Color(0xFF60A5FA), "Dark Midnight 🖤"),
+    NotePalette(Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF0F172A), Color(0xFF64748B).copy(alpha = 0.14f), Color(0xFF334155), "Pure White 🤍"),
+    NotePalette(Color(0xFFE0F2FE), Color(0xFF7DD3FC), Color(0xFF0C4A6E), Color(0xFF0284C7).copy(alpha = 0.18f), Color(0xFF0369A1), "Sky Blue 💧"),
+    NotePalette(Color(0xFFFFFBEB), Color(0xFFFDE68A), Color(0xFF78350F), Color(0xFFD97706).copy(alpha = 0.18f), Color(0xFFB45309), "Warm Cream 🍦"),
+    NotePalette(Color(0xFFECFDF5), Color(0xFF6EE7B7), Color(0xFF064E3B), Color(0xFF10B981).copy(alpha = 0.18f), Color(0xFF047857), "Sage Mist 🍃"),
+    NotePalette(Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFFE0F2FE), Color(0xFF38BDF8).copy(alpha = 0.22f), Color(0xFF7DD3FC), "Deep Navy 🌌"),
+    NotePalette(Color(0xFF14261C), Color(0xFF166534), Color(0xFFDCFCE7), Color(0xFF4ADE80).copy(alpha = 0.22f), Color(0xFF86EFAC), "Forest Night 🌲"),
+    NotePalette(Color(0xFF231932), Color(0xFF6B21A8), Color(0xFFF3E8FF), Color(0xFFC084FC).copy(alpha = 0.22f), Color(0xFFD8B4FE), "Plum Night 🍇"),
+    NotePalette(Color(0xFF18181B), Color(0xFF3F3F46), Color(0xFFFAFAFA), Color(0xFFA1A1AA).copy(alpha = 0.22f), Color(0xFFE4E4E7), "Charcoal Dark 🌑")
 )
 
 val fontFamilies = listOf(
@@ -670,12 +679,18 @@ val fontFamilies = listOf(
 )
 
 val textColors = listOf(
-    Color.Unspecified to "Default Auto",
-    Color(0xFF0D47A1) to "Royal Blue 💙",
-    Color(0xFF1B5E20) to "Forest Green 💚",
-    Color(0xFFB71C1C) to "Ruby Red 🔴",
-    Color(0xFF4A148C) to "Deep Purple 💜",
-    Color(0xFFE65100) to "Amber 🟧"
+    Color.Unspecified to "Auto",
+    Color(0xFF0D47A1) to "Royal Blue",
+    Color(0xFF1B5E20) to "Forest Green",
+    Color(0xFFB71C1C) to "Ruby Red",
+    Color(0xFF4A148C) to "Deep Purple",
+    Color(0xFFE65100) to "Amber",
+    Color(0xFF0F172A) to "Ink Black",
+    Color(0xFFF8FAFC) to "Crisp White",
+    Color(0xFF0284C7) to "Ocean Blue",
+    Color(0xFF0F766E) to "Teal",
+    Color(0xFFBE185D) to "Rose Pink",
+    Color(0xFFCA8A04) to "Gold"
 )
 
 val fontSizesList = listOf(
@@ -865,7 +880,7 @@ fun NoteCard(
     val titleFontSize = (sizePair.first.value * globalFontScale).sp
     val bodyFontSize = (sizePair.second.value * globalFontScale).sp
 
-    val isDarkCard = palette.cardBg == Color(0xFF1E293B)
+    val isDarkCard = palette.cardBg.luminance() < 0.35f
     val titleColor = if (customTextColor != Color.Unspecified) customTextColor else palette.defaultTitleColor
     val bodyColor = if (customTextColor != Color.Unspecified) customTextColor else if (isDarkCard) Color(0xFFE2E8F0) else Color(0xFF263238)
     val subtleColor = if (isDarkCard) Color(0xFF94A3B8) else Color(0xFF64748B)
@@ -1045,11 +1060,11 @@ fun FullScreenNoteViewerDialog(
     val titleFontSize = ((sizePair.first.value + 4f) * globalFontScale).sp
     val bodyFontSize = ((sizePair.second.value + 1f) * globalFontScale).sp
 
-    val isDarkCard = palette.cardBg == Color(0xFF1E293B)
+    val isDarkCard = palette.cardBg.luminance() < 0.35f
     val titleColor = if (customTextColor != Color.Unspecified) customTextColor else palette.defaultTitleColor
     val bodyColor = if (customTextColor != Color.Unspecified) customTextColor else if (isDarkCard) Color(0xFFE2E8F0) else Color(0xFF1E293B)
     val subtleColor = if (isDarkCard) Color(0xFF94A3B8) else Color(0xFF64748B)
-    val surfaceBg = if (isDarkCard) Color(0xFF0F172A) else palette.cardBg
+    val surfaceBg = palette.cardBg
 
     Dialog(
         onDismissRequest = onMinimize,
@@ -1343,11 +1358,15 @@ fun AddEditNoteDialog(
     val activePalette = cardThemes.getOrElse(selectedThemeIdx) { cardThemes[0] }
     val activeFontFamily = fontFamilies.getOrElse(selectedFontIdx) { fontFamilies[0] }.first
     val activeTextColor = textColors.getOrElse(selectedTextColorIdx) { textColors[0] }.first
-    val isDarkEditor = activePalette.cardBg == Color(0xFF1E293B)
-    val editorBg = if (isDarkEditor) Color(0xFF0F172A) else activePalette.cardBg
+    val activeSizePair = fontSizesList.getOrElse(selectedFontSizeIdx) { fontSizesList[1] }.first
+    val activeTitleFontSize = activeSizePair.first
+    val activeBodyFontSize = activeSizePair.second
+    val activeBodyLineHeight = (activeBodyFontSize.value + 7f).sp
+    val isDarkEditor = activePalette.cardBg.luminance() < 0.35f
+    val editorBg = activePalette.cardBg
     val editorPrimaryText = if (activeTextColor != Color.Unspecified) activeTextColor else activePalette.defaultTitleColor
     val editorBodyText = if (activeTextColor != Color.Unspecified) activeTextColor else if (isDarkEditor) Color(0xFFE2E8F0) else Color(0xFF1E293B)
-    val editorHintText = if (isDarkEditor) Color(0xFF64748B) else Color(0xFF94A3B8)
+    val editorHintText = if (isDarkEditor) Color(0xFF94A3B8) else Color(0xFF94A3B8)
 
     fun saveNote() {
         if (title.isBlank()) {
@@ -1505,7 +1524,7 @@ fun AddEditNoteDialog(
                             if (title.isEmpty()) {
                                 Text(
                                     text = "Note title",
-                                    fontSize = 19.sp,
+                                    fontSize = activeTitleFontSize,
                                     fontWeight = FontWeight.Bold,
                                     color = editorHintText,
                                     fontFamily = activeFontFamily
@@ -1516,12 +1535,12 @@ fun AddEditNoteDialog(
                                 onValueChange = { title = it },
                                 singleLine = true,
                                 textStyle = TextStyle(
-                                    fontSize = 19.sp,
+                                    fontSize = activeTitleFontSize,
                                     fontWeight = FontWeight.Bold,
                                     color = editorPrimaryText,
                                     fontFamily = activeFontFamily
                                 ),
-                                cursorBrush = SolidColor(Color(0xFF1565C0)),
+                                cursorBrush = SolidColor(if (isDarkEditor) Color(0xFF60A5FA) else Color(0xFF1565C0)),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -1563,8 +1582,8 @@ fun AddEditNoteDialog(
                         if (content.isEmpty()) {
                             Text(
                                 text = "Write your note here…",
-                                fontSize = 15.sp,
-                                lineHeight = 22.sp,
+                                fontSize = activeBodyFontSize,
+                                lineHeight = activeBodyLineHeight,
                                 color = editorHintText,
                                 fontFamily = activeFontFamily
                             )
@@ -1575,12 +1594,12 @@ fun AddEditNoteDialog(
                                 contentValue = handleNoteContentEnter(contentValue, newValue)
                             },
                             textStyle = TextStyle(
-                                fontSize = 15.sp,
-                                lineHeight = 22.sp,
+                                fontSize = activeBodyFontSize,
+                                lineHeight = activeBodyLineHeight,
                                 color = editorBodyText,
                                 fontFamily = activeFontFamily
                             ),
-                            cursorBrush = SolidColor(Color(0xFF1565C0)),
+                            cursorBrush = SolidColor(if (isDarkEditor) Color(0xFF60A5FA) else Color(0xFF1565C0)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 280.dp)
@@ -1652,7 +1671,12 @@ fun AddEditNoteDialog(
                             }
 
                             if (showDesignOptions) {
-                                Text("Note Text Size:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                Text(
+                                    text = "Note Text Size (Live Preview):",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDarkEditor) Color(0xFFCBD5E1) else Color(0xFF475569)
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1668,24 +1692,55 @@ fun AddEditNoteDialog(
                                     }
                                 }
 
-                                Text("Card Background Theme:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                // Visual Background Color Swatch Picker
+                                Text(
+                                    text = "Background Theme (${activePalette.name}):",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDarkEditor) Color(0xFFCBD5E1) else Color(0xFF475569)
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     cardThemes.forEachIndexed { idx, theme ->
                                         val isSelected = selectedThemeIdx == idx
-                                        FilterChip(
-                                            selected = isSelected,
-                                            onClick = { selectedThemeIdx = idx },
-                                            label = { Text(theme.name, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) }
-                                        )
+                                        val swatchIsDark = theme.cardBg.luminance() < 0.35f
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = theme.cardBg,
+                                            border = BorderStroke(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) Color(0xFF2563EB) else theme.borderColor
+                                            ),
+                                            shadowElevation = if (isSelected) 3.dp else 0.dp,
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clickable { selectedThemeIdx = idx }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = theme.name,
+                                                        tint = if (swatchIsDark) Color.White else theme.defaultTitleColor,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 
-                                Text("Font Style:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                Text(
+                                    text = "Font Style:",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDarkEditor) Color(0xFFCBD5E1) else Color(0xFF475569)
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1701,19 +1756,58 @@ fun AddEditNoteDialog(
                                     }
                                 }
 
-                                Text("Text Color:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.Gray)
+                                // Visual Text Color Swatch Picker
+                                val activeTextName = textColors.getOrElse(selectedTextColorIdx) { textColors[0] }.second
+                                Text(
+                                    text = "Text Color ($activeTextName):",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDarkEditor) Color(0xFFCBD5E1) else Color(0xFF475569)
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    textColors.forEachIndexed { idx, colorItem ->
-                                        FilterChip(
-                                            selected = selectedTextColorIdx == idx,
-                                            onClick = { selectedTextColorIdx = idx },
-                                            label = { Text(colorItem.second, fontSize = 11.sp) }
-                                        )
+                                    textColors.forEachIndexed { idx, (swatchColor, label) ->
+                                        val isSelected = selectedTextColorIdx == idx
+                                        val isAuto = swatchColor == Color.Unspecified
+                                        val displayColor = if (isAuto) {
+                                            if (isDarkEditor) Color(0xFFE2E8F0) else Color(0xFF334155)
+                                        } else swatchColor
+                                        val checkTint = if (displayColor.luminance() > 0.6f) Color(0xFF0F172A) else Color.White
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = displayColor,
+                                            border = BorderStroke(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) Color(0xFF2563EB) else Color(0xFF94A3B8)
+                                            ),
+                                            shadowElevation = if (isSelected) 3.dp else 0.dp,
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clickable { selectedTextColorIdx = idx }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = label,
+                                                        tint = checkTint,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                } else if (isAuto) {
+                                                    Text(
+                                                        text = "A",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = checkTint
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

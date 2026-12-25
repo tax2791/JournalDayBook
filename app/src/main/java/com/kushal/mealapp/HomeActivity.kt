@@ -1059,14 +1059,14 @@ fun OfflineActionCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.horizontalGradient(gradientColors))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = Color.White.copy(alpha = 0.88f),
                 shadowElevation = 1.dp,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(iconEmoji, fontSize = 18.sp)
@@ -1439,20 +1439,77 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                Box(
+                // App Mode Switcher (Offline / Online) inside Side Drawer
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                     modifier = Modifier
-                        .padding(16.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                         .fillMaxWidth()
-                        .background(Color(0xFFE0F2F1), RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "⚡ App Mode: ${if (showOfflineSection) "Offline" else "Online"}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF00695C)
+                    val activeBrush = Brush.horizontalGradient(
+                        colors = listOf(Color(0xFF0F4C81), Color(0xFF0288D1))
                     )
+                    Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "WORKSPACE MODE",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = Color(0xFF64748B),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (showOfflineSection) Modifier.background(activeBrush)
+                                        else Modifier.background(Color(0xFFF1F5F9))
+                                    )
+                                    .clickable {
+                                        showOfflineSection = true
+                                        scope.launch { drawerState.close() }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "📱 Offline",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (showOfflineSection) Color.White else Color(0xFF475569)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (!showOfflineSection) Modifier.background(activeBrush)
+                                        else Modifier.background(Color(0xFFF1F5F9))
+                                    )
+                                    .clickable {
+                                        showOfflineSection = false
+                                        scope.launch { drawerState.close() }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "🌐 Online",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!showOfflineSection) Color.White else Color(0xFF475569)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1565,72 +1622,7 @@ fun HomeScreen(
                     )
                 }
 
-                // Professional Segmented Control (Mode Switcher)
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                ) {
-                    val activeBrush = Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF0F4C81), Color(0xFF0288D1))
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .then(
-                                    if (showOfflineSection) Modifier.background(activeBrush)
-                                    else Modifier.background(Color.Transparent)
-                                )
-                                .clickable { showOfflineSection = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("📱 ", fontSize = 14.sp)
-                                Text(
-                                    "Offline Mode",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = if (showOfflineSection) Color.White else Color(0xFF64748B)
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .then(
-                                    if (!showOfflineSection) Modifier.background(activeBrush)
-                                    else Modifier.background(Color.Transparent)
-                                )
-                                .clickable { showOfflineSection = false },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("🌐 ", fontSize = 14.sp)
-                                Text(
-                                    "Online Mode",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = if (!showOfflineSection) Color.White else Color(0xFF64748B)
-                                )
-                            }
-                        }
-                    }
-                }
+                // Mode switcher moved into side drawer for more homepage space (defaults to Offline Mode)
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -1760,12 +1752,12 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .heightIn(min = 300.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         // Hero Workspace Summary Card
                         Card(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                             elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -1778,7 +1770,7 @@ fun HomeScreen(
                                             colors = listOf(Color(0xFF0F2942), Color(0xFF1565C0), Color(0xFF0D9488))
                                         )
                                     )
-                                    .padding(16.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -1792,7 +1784,7 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "Fast local ledger, loans, notes & calculators",
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         color = Color.White.copy(alpha = 0.85f)
                                     )
                                 }
@@ -1807,7 +1799,7 @@ fun HomeScreen(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
                             }
@@ -1815,13 +1807,13 @@ fun HomeScreen(
 
                         Text(
                             text = "QUICK TOOLS & LEDGERS",
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
                             color = Color(0xFF64748B),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp, start = 4.dp)
+                                .padding(top = 2.dp, start = 4.dp)
                         )
 
                         OfflineActionCard(

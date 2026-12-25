@@ -547,7 +547,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                                     item {
                                         GroupHeaderRow(
                                             title = "📅 Date: $dateHeader",
-                                            totalText = "Day Op. Bal: ₹${formatCurrency(dayOpBal)}"
+                                            totalText = "Op. Bal: ₹${formatCurrency(dayOpBal)}"
                                         )
                                     }
                                     itemsIndexed(mealsInGroup) { idx, meal ->
@@ -797,7 +797,7 @@ private fun ListwiseRow(meal: Meal1, runningBalance: Double) {
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Nature: $natureLabel",
+                text = natureLabel,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = natureColor

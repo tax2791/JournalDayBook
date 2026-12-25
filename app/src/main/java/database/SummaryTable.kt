@@ -137,7 +137,9 @@ private enum class SummaryColorTheme(
     val dateHeaderBgColors: List<Color>,
     val dateRowColors: List<Color>,
     val accentColor: Color,
-    val isDark: Boolean = false
+    val isDark: Boolean = false,
+    val useBlackText: Boolean = false,
+    val isMinimal: Boolean = false
 ) {
     PASTEL_MIX(
         label = "Pastel Mix",
@@ -239,6 +241,20 @@ private enum class SummaryColorTheme(
         ),
         accentColor = Color(0xFF93C5FD),
         isDark = true
+    ),
+    EXECUTIVE_PRO(
+        label = "Executive Slate",
+        headerColors = listOf(Color(0xFF0F172A), Color(0xFF334155)),
+        dateHeaderBgColors = listOf(
+            Color(0xFFE2E8F0),
+            Color(0xFFEDF2F7)
+        ),
+        dateRowColors = listOf(
+            Color(0xFFFFFFFF),
+            Color(0xFFF8FAFC)
+        ),
+        accentColor = Color(0xFF0F172A),
+        isMinimal = true
     )
 }
 
@@ -303,6 +319,7 @@ fun SummaryTable(
     var selectedTypes by remember { mutableStateOf(setOf("Expenditure")) } // Multi-select Type filter (defaults to Expenditure)
     var searchQuery by remember { mutableStateOf("") }
     var showWeeklyReport by remember { mutableStateOf(false) }
+    var expandedDayTotals by remember { mutableStateOf(setOf<String>()) }
 
     val context = LocalContext.current
     val summaryPrefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
@@ -558,7 +575,10 @@ fun SummaryTable(
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Gradient Table Header (Fixed, themed)
-                        TableHeaderRow(headerColors = selectedTheme.headerColors)
+                        TableHeaderRow(
+                            headerColors = selectedTheme.headerColors,
+                            headerTextColor = if (selectedTheme.useBlackText) Color.Black else Color.White
+                        )
 
                         // Scrollable Animated Table Content
                         LazyColumn(
@@ -599,10 +619,21 @@ fun SummaryTable(
                             groupedMealsByDate.entries.forEachIndexed { dateIndex, (dateStr, mealsForDate) ->
                                 val dateHeaderBg = selectedTheme.dateHeaderBgColors[dateIndex % selectedTheme.dateHeaderBgColors.size]
                                 val dateRowBg = selectedTheme.dateRowColors[dateIndex % selectedTheme.dateRowColors.size]
+                                val dayNetTotal = mealsForDate.sumOf { signedTransactionAmount(it) }
+                                val isTotalShown = dateStr in expandedDayTotals
 
                                 item(key = "header_$dateStr") {
                                     DateGroupHeaderRow(
                                         dateStr = dateStr,
+                                        dayTotal = dayNetTotal,
+                                        showTotal = isTotalShown,
+                                        onToggleTotal = {
+                                            expandedDayTotals = if (isTotalShown) {
+                                                expandedDayTotals - dateStr
+                                            } else {
+                                                expandedDayTotals + dateStr
+                                            }
+                                        },
                                         headerBgColor = dateHeaderBg,
                                         accentColor = selectedTheme.accentColor,
                                         isDark = selectedTheme.isDark
@@ -612,38 +643,39 @@ fun SummaryTable(
                                     items = mealsForDate,
                                     key = { _, meal -> meal.id }
                                 ) { index, meal ->
-                                    val rowTint = if (selectedTheme.isDark) {
-                                        when (index % 3) {
+                                    val rowTint = when {
+                                        selectedTheme.isDark -> when (index % 2) {
                                             0 -> dateRowBg
-                                            1 -> Color(0xFF1E293B)
-                                            else -> lerp(dateRowBg, Color(0xFF334155), 0.35f)
+                                            else -> Color(0xFF1E293B)
                                         }
-                                    } else {
-                                        when (index % 3) {
+                                        selectedTheme.useBlackText -> when (index % 2) {
+                                            0 -> Color(0xFFE0F2FE)
+                                            else -> Color(0xFFF0F9FF)
+                                        }
+                                        selectedTheme.isMinimal -> when (index % 2) {
+                                            0 -> Color.White
+                                            else -> Color(0xFFF8FAFC)
+                                        }
+                                        else -> when (index % 2) {
                                             0 -> dateRowBg
-                                            1 -> Color.White
-                                            else -> lerp(dateRowBg, dateHeaderBg, 0.48f)
+                                            else -> Color.White
                                         }
                                     }
-                                    val rowBorderColor = if (selectedTheme.isDark) {
-                                        when (index % 3) {
-                                            0 -> Color(0xFF475569).copy(alpha = 0.55f)
-                                            1 -> Color(0xFF60A5FA).copy(alpha = 0.38f)
-                                            else -> Color(0xFF94A3B8).copy(alpha = 0.42f)
-                                        }
-                                    } else {
-                                        when (index % 3) {
-                                            0 -> selectedTheme.accentColor.copy(alpha = 0.22f)
-                                            1 -> Color(0xFF3B82F6).copy(alpha = 0.24f)
-                                            else -> Color(0xFFEC4899).copy(alpha = 0.22f)
-                                        }
+                                    val dividerColor = when {
+                                        selectedTheme.isDark -> Color(0xFF334155).copy(alpha = 0.65f)
+                                        selectedTheme.useBlackText -> Color(0xFF93C5FD).copy(alpha = 0.55f)
+                                        selectedTheme.isMinimal -> Color(0xFFE2E8F0)
+                                        else -> dateHeaderBg.copy(alpha = 0.85f)
                                     }
                                     Box(modifier = Modifier.animateItem()) {
                                         MealRow(
                                             meal = meal,
                                             rowBackground = rowTint,
-                                            rowBorderColor = rowBorderColor,
+                                            dividerColor = dividerColor,
+                                            showDivider = index < mealsForDate.lastIndex,
                                             isDark = selectedTheme.isDark,
+                                            useBlackText = selectedTheme.useBlackText,
+                                            isMinimal = selectedTheme.isMinimal,
                                             onLongClick = { targetMeal ->
                                                 selectedMealForAction = targetMeal
                                             }
@@ -900,7 +932,10 @@ fun SummaryTable(
 // --- Styled Components ---
 
 @Composable
-private fun TableHeaderRow(headerColors: List<Color>) {
+private fun TableHeaderRow(
+    headerColors: List<Color>,
+    headerTextColor: Color = Color.White
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -909,8 +944,8 @@ private fun TableHeaderRow(headerColors: List<Color>) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Transaction Details", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Text("Amount (₹)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Transaction Details", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = headerTextColor)
+        Text("Amount (₹)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = headerTextColor)
     }
 }
 
@@ -928,6 +963,9 @@ private fun signedTransactionAmount(meal: Meal1): Double {
 @Composable
 private fun DateGroupHeaderRow(
     dateStr: String,
+    dayTotal: Double,
+    showTotal: Boolean,
+    onToggleTotal: () -> Unit,
     headerBgColor: Color,
     accentColor: Color,
     isDark: Boolean = false
@@ -939,6 +977,26 @@ private fun DateGroupHeaderRow(
         }.getOrDefault(dateStr)
     }
     val animatedBg by animateColorAsState(headerBgColor, tween(250), label = "dateHeaderBg")
+    val isPositive = dayTotal >= 0.0
+    val totalBg = when {
+        isDark && isPositive -> Color(0xFF064E3B)
+        isDark -> Color(0xFF1E1B4B)
+        isPositive -> Color(0xFFD1FAE5)
+        else -> Color(0xFFFEF3C7)
+    }
+    val totalBorder = when {
+        isDark && isPositive -> Color(0xFF34D399).copy(alpha = 0.65f)
+        isDark -> Color(0xFF818CF8).copy(alpha = 0.65f)
+        isPositive -> Color(0xFF10B981).copy(alpha = 0.65f)
+        else -> Color(0xFFF59E0B).copy(alpha = 0.7f)
+    }
+    val totalFg = when {
+        isDark && isPositive -> Color(0xFF4ADE80)
+        isDark -> Color(0xFFFBBF24)
+        isPositive -> Color(0xFF047857)
+        else -> Color(0xFF9A3412)
+    }
+    val formattedTotal = "${if (isPositive) "+" else "-"}₹${formatCurrency(abs(dayTotal))}"
 
     Row(
         modifier = Modifier
@@ -948,22 +1006,63 @@ private fun DateGroupHeaderRow(
                 width = 0.5.dp,
                 color = if (isDark) Color(0xFF334155).copy(alpha = 0.75f) else Color(0xFFCBD5E1).copy(alpha = 0.6f)
             )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Icon(
-            imageVector = Icons.Default.DateRange,
-            contentDescription = null,
-            tint = accentColor,
-            modifier = Modifier.size(13.dp)
-        )
-        Text(
-            text = displayDate,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = accentColor
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.DateRange,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = displayDate,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+        }
+
+        // Tiny toggle icon on the right side of the date — tap to reveal/hide live filtered day total
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (showTotal) totalBg else if (isDark) Color(0xFF334155).copy(alpha = 0.8f) else Color.White.copy(alpha = 0.85f),
+            border = BorderStroke(
+                width = 0.8.dp,
+                color = if (showTotal) totalBorder else accentColor.copy(alpha = 0.35f)
+            ),
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onToggleTotal() }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = if (showTotal) 7.dp else 5.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                if (showTotal) {
+                    Text(
+                        text = formattedTotal,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = totalFg,
+                        maxLines = 1
+                    )
+                } else {
+                    Text(
+                        text = "∑",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accentColor
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1073,8 +1172,11 @@ private fun SummaryThemePickerDialog(
 private fun MealRow(
     meal: Meal1,
     rowBackground: Color,
-    rowBorderColor: Color = Color(0xFFE2E8F0),
+    dividerColor: Color = Color(0xFFE2E8F0),
+    showDivider: Boolean = true,
     isDark: Boolean = false,
+    useBlackText: Boolean = false,
+    isMinimal: Boolean = false,
     onLongClick: (Meal1) -> Unit
 ) {
     val signedAmount = signedTransactionAmount(meal)
@@ -1089,12 +1191,20 @@ private fun MealRow(
         else -> Icons.Default.ArrowUpward
     }
     val badgeColor = when {
+        useBlackText -> Color.Black
+        isMinimal -> when {
+            isReceipt -> Color(0xFF166534)
+            isTransferIn || isTransferOut -> Color(0xFF334155)
+            else -> Color(0xFF991B1B)
+        }
         isReceipt -> if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
         isTransferIn -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
         isTransferOut -> if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
         else -> if (isDark) Color(0xFFFB7185) else Color(0xFFBE123C)
     }
     val badgeBg = when {
+        useBlackText -> Color(0xFFBAE6FD)
+        isMinimal -> Color(0xFFF1F5F9)
         isReceipt -> if (isDark) Color(0xFF14532D).copy(alpha = 0.65f) else Color(0xFFDCFCE7)
         isTransferIn -> if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.65f) else Color(0xFFE0F2FE)
         isTransferOut -> if (isDark) Color(0xFF78350F).copy(alpha = 0.65f) else Color(0xFFFEF3C7)
@@ -1107,26 +1217,26 @@ private fun MealRow(
         "-₹${formatCurrency(abs(signedAmount))}"
     }
     val animatedRowBg by animateColorAsState(rowBackground, tween(250), label = "mealRowBg")
-    val animatedBorder by animateColorAsState(rowBorderColor, tween(250), label = "mealRowBorder")
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(10.dp))
             .background(animatedRowBg)
-            .border(width = 0.9.dp, color = animatedBorder, shape = RoundedCornerShape(10.dp))
-            .combinedClickable(
-                onClick = {},
-                onLongClick = { onLongClick(meal) }
-            )
-            .padding(vertical = 8.dp, horizontal = 9.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = { onLongClick(meal) }
+                )
+                .padding(vertical = 7.dp, horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             modifier = Modifier.weight(1f)
         ) {
             Box(
@@ -1152,19 +1262,31 @@ private fun MealRow(
                         text = meal.item,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
+                        color = when {
+                            useBlackText -> Color.Black
+                            isDark -> Color(0xFFF1F5F9)
+                            else -> Color(0xFF0F172A)
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Surface(
                         shape = RoundedCornerShape(5.dp),
-                        color = if (isDark) Color(0xFF1E293B) else Color.White.copy(alpha = 0.78f)
+                        color = when {
+                            useBlackText -> Color(0xFFDBEAFE)
+                            isDark -> Color(0xFF1E293B)
+                            else -> Color.White.copy(alpha = 0.78f)
+                        }
                     ) {
                         Text(
                             text = meal.name,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
+                            color = when {
+                                useBlackText -> Color.Black
+                                isDark -> Color(0xFFCBD5E1)
+                                else -> Color(0xFF475569)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -1176,7 +1298,11 @@ private fun MealRow(
                         text = meal.expenditure,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
-                        color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
+                        color = when {
+                            useBlackText -> Color.Black
+                            isDark -> Color(0xFFCBD5E1)
+                            else -> Color(0xFF334155)
+                        },
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1191,6 +1317,10 @@ private fun MealRow(
             color = badgeColor,
             maxLines = 1
         )
+        }
+        if (showDivider) {
+            Divider(color = dividerColor, thickness = 0.6.dp)
+        }
     }
 }
 
