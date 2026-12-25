@@ -1132,7 +1132,7 @@ fun AgeCalculatorContent() {
                                 )
                             ) {
                                 Text(
-                                    text = "➕ Add Days (Future / Retirement)",
+                                    text = "➕Future / Retirement",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isAddDays) Color.White else Color(0xFF2E7D32)
@@ -1148,7 +1148,7 @@ fun AgeCalculatorContent() {
                                 )
                             ) {
                                 Text(
-                                    text = "➖ Subtract Days (Past Date)",
+                                    text = "➖Past Date",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (!isAddDays) Color.White else Color(0xFFD32F2F)
