@@ -105,9 +105,10 @@ object GoogleUserProfileStore {
         account: GoogleSignInAccount? = null,
         onProResolved: ((Boolean) -> Unit)? = null
     ) {
+        val appContext = context.applicationContext
         val user = FirebaseAuth.getInstance().currentUser ?: run {
             Log.w(TAG, "Skipped profile save: FirebaseAuth currentUser is null")
-            clearLocalPro(context)
+            clearLocalPro(appContext)
             onProResolved?.invoke(false)
             return
         }
@@ -123,23 +124,46 @@ object GoogleUserProfileStore {
             "uid" to uid,
             "email" to email,
             "name" to name,
-            "appVersion" to getAppVersion(context),
+            "appVersion" to getAppVersion(appContext),
             "lastSignInAt" to FieldValue.serverTimestamp()
         )
 
         val docRef = FirebaseFirestore.getInstance().collection(USERS_COLLECTION).document(uid)
+
+        // Write immediately without waiting on docRef.get() so high-latency or brief sessions never drop the user doc
+        docRef.set(data, SetOptions.merge())
+            .addOnSuccessListener {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis())
+                    .putString(KEY_LAST_SYNC_UID, uid)
+                    .apply()
+            }
+            .addOnFailureListener { e ->
+                Log.w(TAG, "Failed to save user profile in Firestore", e)
+            }
+
+        // Separately fetch cloud PRO status and backfill createdAt/isPro only if missing
         docRef.get().addOnCompleteListener { getTask ->
             if (getTask.isSuccessful && getTask.result != null) {
                 val snapshot = getTask.result
                 val cloudPro = snapshot.getBoolean("isPro") == true
                 val cloudUnlimitedBackup = snapshot.getBoolean("unlimitedBackup") == true
-                if (!snapshot.exists()) {
-                    data["createdAt"] = FieldValue.serverTimestamp()
-                    data["isPro"] = false
+                val defaults = hashMapOf<String, Any>()
+                if (!snapshot.contains("createdAt")) {
+                    defaults["createdAt"] = FieldValue.serverTimestamp()
+                }
+                if (!snapshot.contains("isPro")) {
+                    defaults["isPro"] = false
+                }
+                if (defaults.isNotEmpty()) {
+                    docRef.set(defaults, SetOptions.merge())
+                        .addOnFailureListener { e ->
+                            Log.w(TAG, "Failed to backfill default profile fields in Firestore", e)
+                        }
                 }
                 // Cloud Firestore is the single source of truth — never trust stale local flags
                 setLocalPro(
-                    context = context,
+                    context = appContext,
                     isPro = cloudPro,
                     proPlan = snapshot.getString("proPlan"),
                     productId = snapshot.getString("proProductId"),
@@ -149,19 +173,8 @@ object GoogleUserProfileStore {
                 onProResolved?.invoke(cloudPro)
             } else {
                 // Offline / transient read failure: keep currently cached state for this signed-in user
-                onProResolved?.invoke(isLocalPro(context))
+                onProResolved?.invoke(isLocalPro(appContext))
             }
-
-            docRef.set(data, SetOptions.merge())
-                .addOnSuccessListener {
-                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                        .putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis())
-                        .putString(KEY_LAST_SYNC_UID, uid)
-                        .apply()
-                }
-                .addOnFailureListener { e ->
-                    Log.w(TAG, "Failed to save user profile in Firestore", e)
-                }
         }
     }
 

@@ -47,8 +47,10 @@ object DriveBackupManager {
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private fun getDriveService(account: GoogleSignInAccount, context: Context): Drive {
+        val resolvedAccount = account.account
+            ?: account.email?.takeIf { it.isNotBlank() }?.let { android.accounts.Account(it, "com.google") }
         val credential = GoogleAccountCredential.usingOAuth2(context, listOf(DriveScopes.DRIVE_APPDATA))
-            .apply { selectedAccount = account.account }
+            .apply { selectedAccount = resolvedAccount }
 
         return Drive.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance(), credential)
             .setApplicationName("MealApp")
@@ -294,13 +296,31 @@ object DriveBackupManager {
         }
     }
 
-    /** Delete existing backup from Google Drive appDataFolder */
+    /** Delete ALL existing backup copies from Google Drive appDataFolder (never swallows list errors). */
     suspend fun deleteDriveBackup(account: GoogleSignInAccount, context: Context): Boolean = withContext(Dispatchers.IO) {
         try {
             val driveService = getDriveService(account, context)
-            val fileId = findExistingBackup(driveService) ?: return@withContext true
-            driveService.files().delete(fileId).execute()
-            Log.d(TAG, "Drive backup deleted successfully")
+            var pageToken: String? = null
+            var deletedCount = 0
+            do {
+                val result = driveService.files().list()
+                    .setSpaces("appDataFolder")
+                    .setQ("name='$BACKUP_FILE_NAME'")
+                    .setPageSize(100)
+                    .setFields("nextPageToken,files(id,name)")
+                    .setPageToken(pageToken)
+                    .execute()
+
+                result.files.orEmpty().forEach { file ->
+                    val fileId = file.id ?: return@forEach
+                    driveService.files().delete(fileId).execute()
+                    deletedCount += 1
+                    Log.d(TAG, "Deleted Drive backup file ($deletedCount)")
+                }
+                pageToken = result.nextPageToken
+            } while (!pageToken.isNullOrBlank())
+
+            Log.d(TAG, "Drive backup cleanup complete ($deletedCount file(s) deleted)")
             true
         } catch (e: UserRecoverableAuthIOException) {
             throw e

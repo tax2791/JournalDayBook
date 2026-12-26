@@ -24,7 +24,6 @@ import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.launch
 
@@ -73,20 +72,25 @@ class GoogleSignInActivity : ComponentActivity() {
             }
         }
 
-        fun executeAccountDeletion(
+        fun performAuthenticatedDelete(
             deleteDriveBackup: Boolean,
+            reauthAccount: com.google.android.gms.auth.api.signin.GoogleSignInAccount?,
             onDone: (Boolean, String?) -> Unit
         ) {
             scope.launch {
                 try {
-                    val activeAccount = userState ?: GoogleSignIn.getLastSignedInAccount(context)
-                    val resultMessage = if (deleteDriveBackup && activeAccount != null) {
-                        val driveDeleted = DriveBackupManager.deleteDriveBackup(activeAccount, context)
-                        if (driveDeleted) {
-                            "Google account & Drive database backup deleted successfully."
-                        } else {
-                            "Google account deleted, but Drive database backup could not be removed."
+                    val activeAccount = reauthAccount ?: userState ?: GoogleSignIn.getLastSignedInAccount(context)
+                    val resultMessage = if (deleteDriveBackup) {
+                        if (activeAccount == null) {
+                            onDone(false, "Could not verify Google account to delete Drive backup. Please try again.")
+                            return@launch
                         }
+                        val driveDeleted = DriveBackupManager.deleteDriveBackup(activeAccount, context)
+                        if (!driveDeleted) {
+                            onDone(false, "Could not delete Google Drive database backup. Please check internet connection and try again.")
+                            return@launch
+                        }
+                        "Google account & Drive database backup deleted successfully."
                     } else {
                         "Google account deleted. Your Google Drive database backup was kept."
                     }
@@ -97,35 +101,10 @@ class GoogleSignInActivity : ComponentActivity() {
                         return@launch
                     }
 
-                    GoogleUserProfileStore.deleteBasicProfile(context, firebaseUser.uid) {
+                    GoogleUserProfileStore.deleteBasicProfile(context.applicationContext, firebaseUser.uid) {
                         firebaseUser.delete().addOnCompleteListener(this@GoogleSignInActivity) { task ->
                             if (task.isSuccessful) {
                                 finishLocalCleanup(resultMessage, onDone)
-                            } else if (task.exception is FirebaseAuthRecentLoginRequiredException) {
-                                googleSignInClient.silentSignIn().addOnCompleteListener { silentTask ->
-                                    val freshIdToken = if (silentTask.isSuccessful) silentTask.result?.idToken else null
-                                    if (freshIdToken != null) {
-                                        val cred = GoogleAuthProvider.getCredential(freshIdToken, null)
-                                        firebaseUser.reauthenticate(cred).addOnCompleteListener { reauthTask ->
-                                            if (reauthTask.isSuccessful) {
-                                                firebaseUser.delete().addOnCompleteListener { retryTask ->
-                                                    if (retryTask.isSuccessful) {
-                                                        finishLocalCleanup(resultMessage, onDone)
-                                                    } else {
-                                                        onDone(false, retryTask.exception?.localizedMessage ?: "Failed to delete account")
-                                                    }
-                                                }
-                                            } else {
-                                                pendingDeleteAfterReauth = deleteDriveBackup to onDone
-                                                Toast.makeText(context, "Please confirm Google Sign-In to delete your account", Toast.LENGTH_SHORT).show()
-                                                // Interactive re-auth will be launched via reauthLauncher below
-                                            }
-                                        }
-                                    } else {
-                                        pendingDeleteAfterReauth = deleteDriveBackup to onDone
-                                        Toast.makeText(context, "Please confirm Google Sign-In to delete your account", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
                             } else {
                                 onDone(false, task.exception?.localizedMessage ?: "Failed to delete account")
                             }
@@ -137,6 +116,37 @@ class GoogleSignInActivity : ComponentActivity() {
                 } catch (e: Exception) {
                     Log.e("DeleteAccount", "Error deleting account", e)
                     onDone(false, e.localizedMessage ?: "Failed to delete account")
+                }
+            }
+        }
+
+        fun executeAccountDeletion(
+            deleteDriveBackup: Boolean,
+            onDone: (Boolean, String?) -> Unit
+        ) {
+            val firebaseUser = firebaseAuth.currentUser
+            if (firebaseUser == null) {
+                performAuthenticatedDelete(deleteDriveBackup, null, onDone)
+                return
+            }
+
+            // Re-authenticate BEFORE deleting Drive backup, Firestore profile, or Auth account
+            googleSignInClient.silentSignIn().addOnCompleteListener { silentTask ->
+                val freshAccount = if (silentTask.isSuccessful) silentTask.result else null
+                val freshIdToken = freshAccount?.idToken
+                if (freshIdToken != null) {
+                    val cred = GoogleAuthProvider.getCredential(freshIdToken, null)
+                    firebaseUser.reauthenticate(cred).addOnCompleteListener { reauthTask ->
+                        if (reauthTask.isSuccessful) {
+                            performAuthenticatedDelete(deleteDriveBackup, freshAccount, onDone)
+                        } else {
+                            pendingDeleteAfterReauth = deleteDriveBackup to onDone
+                            Toast.makeText(context, "Please confirm Google Sign-In to delete your account", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } else {
+                    pendingDeleteAfterReauth = deleteDriveBackup to onDone
+                    Toast.makeText(context, "Please confirm Google Sign-In to delete your account", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -156,7 +166,7 @@ class GoogleSignInActivity : ComponentActivity() {
                     val cred = GoogleAuthProvider.getCredential(idToken, null)
                     firebaseUser.reauthenticate(cred).addOnCompleteListener { reauthTask ->
                         if (reauthTask.isSuccessful) {
-                            executeAccountDeletion(deleteDrive, onDone)
+                            performAuthenticatedDelete(deleteDrive, account, onDone)
                         } else {
                             onDone(false, reauthTask.exception?.localizedMessage ?: "Re-authentication failed")
                         }
