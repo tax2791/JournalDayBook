@@ -106,21 +106,18 @@ class MealActivity : ComponentActivity() {
                     }
 
                     composable("listwise") {
-                        Listwise(
+                        SummaryTable(
                             viewModel = mealViewModel,
-                            onNavigateToAddExp = { navController.navigate("meal_form") }
+                            onNavigateToAddExp = { navController.navigate("meal_form") },
+                            initialReportMode = SummaryReportMode.DATE_LEDGER
                         )
                     }
 
                     composable("combined_reports") {
-                        CombinedReportsScreen(
+                        SummaryTable(
                             viewModel = mealViewModel,
                             onNavigateToAddExp = { navController.navigate("meal_form") }
                         )
-                    }
-
-                    composable("member_report") {
-                        MemberReportScreen(viewModel = mealViewModel)
                     }
 
                     composable("group_report") {

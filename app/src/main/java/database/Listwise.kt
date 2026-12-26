@@ -418,7 +418,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        val modes = listOf("DATE" to "📅 Date", "ITEM" to "🏷️ Item", "NAME" to "👤 Account")
+                        val modes = listOf("DATE" to "📅 Date", "NAME" to "👤 Account")
                         modes.forEach { (modeKey, modeTitle) ->
                             val isSelected = groupingMode == modeKey
                             Box(
@@ -502,11 +502,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                 ) {
                     Column(modifier = Modifier.weight(1.3f)) {
                         Text(
-                            text = when (groupingMode) {
-                                "ITEM" -> "Category / Item"
-                                "NAME" -> "Account / Member"
-                                else -> "Category / Item"
-                            },
+                            text = "Category / Item",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.Black,
@@ -514,7 +510,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "Account & Nature",
+                            text = if (groupingMode == "NAME") "Nature" else "Account & Nature",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.DarkGray,
@@ -531,13 +527,15 @@ fun getTransactionDelta(meal: Meal1): Double {
                             maxLines = 1,
                             softWrap = false
                         )
-                        Text(
-                            "Date",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.DarkGray,
-                            maxLines = 1
-                        )
+                        if (groupingMode != "DATE") {
+                            Text(
+                                "Date",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.DarkGray,
+                                maxLines = 1
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Column(modifier = Modifier.weight(0.9f), horizontalAlignment = Alignment.End) {
@@ -639,59 +637,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                                         ListwiseRow(
                                             meal = meal,
                                             runningBalance = runningBal,
-                                            onShowFullDescription = showFullDescription
-                                        )
-                                        Divider(color = Color.LightGray.copy(alpha = 0.5f), thickness = 0.5.dp)
-                                    }
-                                }
-                                if (accountsWithNoTransactions.isNotEmpty()) {
-                                    item {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(Color(0xFFEFEBE9))
-                                                .padding(10.dp)
-                                        ) {
-                                            Text(
-                                                text = "🏦 Other Accounts Closing Balances (No Transactions in Filter):",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF4E342E)
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            accountsWithNoTransactions.forEach { accName ->
-                                                val openBal = openingBalancesMap[accName] ?: 0.0
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(vertical = 3.dp, horizontal = 4.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text("👤 Account: $accName", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF4E342E))
-                                                    Text("Closing Bal: ₹${formatCurrency(openBal)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (openBal >= 0) Color(0xFF2E7D32) else Color(0xFFC62828))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            "ITEM" -> {
-                                val grouped = filteredMeals.groupBy { it.item }
-                                grouped.forEach { (itemHeader, mealsInGroup) ->
-                                    val itemTotal = mealsInGroup.sumOf { it.price }
-                                    item {
-                                        GroupHeaderRow(
-                                            title = "🏷️ Item: $itemHeader",
-                                            totalText = "Item Total: ₹${formatCurrency(itemTotal)}"
-                                        )
-                                    }
-                                    itemsIndexed(mealsInGroup) { idx, meal ->
-                                        val runningBal = runningBalancesMap[meal.id] ?: 0.0
-                                        ListwiseRow(
-                                            meal = meal,
-                                            runningBalance = runningBal,
+                                            groupingMode = groupingMode,
                                             onShowFullDescription = showFullDescription
                                         )
                                         Divider(color = Color.LightGray.copy(alpha = 0.5f), thickness = 0.5.dp)
@@ -760,6 +706,7 @@ fun getTransactionDelta(meal: Meal1): Double {
                                             ListwiseRow(
                                                 meal = meal,
                                                 runningBalance = runningBal,
+                                                groupingMode = groupingMode,
                                                 onShowFullDescription = showFullDescription
                                             )
                                             Divider(color = Color.LightGray.copy(alpha = 0.5f), thickness = 0.5.dp)
@@ -896,8 +843,11 @@ private fun GroupHeaderRow(title: String, totalText: String) {
 private fun ListwiseRow(
     meal: Meal1,
     runningBalance: Double,
+    groupingMode: String,
     onShowFullDescription: (String) -> Unit
 ) {
+    val showDate = groupingMode != "DATE"
+    val showAccount = groupingMode != "NAME"
     val formattedDate = formatDate(meal.date)
 
     val isReceipt = meal.item.startsWith("Receipt", ignoreCase = true) || meal.item.equals("Deposit", ignoreCase = true)
@@ -914,8 +864,8 @@ private fun ListwiseRow(
     val displayAmount = formatCurrency(kotlin.math.abs(meal.price))
 
     var isItemTruncated by remember(meal.id, meal.item) { mutableStateOf(false) }
-    var isAccountTruncated by remember(meal.id, meal.name) { mutableStateOf(false) }
-    val isAnyTruncated = isItemTruncated || isAccountTruncated
+    var isAccountTruncated by remember(meal.id, meal.name, showAccount) { mutableStateOf(false) }
+    val isAnyTruncated = isItemTruncated || (showAccount && isAccountTruncated)
 
     Column(
         modifier = Modifier
@@ -927,19 +877,19 @@ private fun ListwiseRow(
                         append(" — ")
                         append(meal.expenditure)
                     }
-                    if (isAccountTruncated) {
+                    if (showAccount && isAccountTruncated) {
                         append(" (${meal.name})")
                     }
                 }
                 onShowFullDescription(fullText)
             }
-            .padding(vertical = 8.dp, horizontal = 10.dp)
+            .padding(vertical = 7.dp, horizontal = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Column 1: Item, Account, Nature
+            // Column 1: Item, Account (unless NAME-grouped), Nature
             Column(modifier = Modifier.weight(1.3f)) {
                 Text(
                     text = meal.item,
@@ -951,16 +901,18 @@ private fun ListwiseRow(
                     onTextLayout = { isItemTruncated = it.hasVisualOverflow }
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "👤 ${meal.name}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF6A1B9A),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { isAccountTruncated = it.hasVisualOverflow }
-                )
-                Spacer(modifier = Modifier.height(2.dp))
+                if (showAccount) {
+                    Text(
+                        text = "👤 ${meal.name}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF6A1B9A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { isAccountTruncated = it.hasVisualOverflow }
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
                 Text(
                     text = natureLabel,
                     fontSize = 10.5.sp,
@@ -973,7 +925,7 @@ private fun ListwiseRow(
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            // Column 2: Amount & Date
+            // Column 2: Amount & Date (date hidden in DATE-grouped view)
             Column(modifier = Modifier.weight(0.85f), horizontalAlignment = Alignment.End) {
                 Text(
                     text = "$prefix₹$displayAmount",
@@ -984,14 +936,16 @@ private fun ListwiseRow(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = formattedDate,
-                    fontSize = 10.sp,
-                    color = Color.Gray,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                if (showDate) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = formattedDate,
+                        fontSize = 10.sp,
+                        color = Color.Gray,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(6.dp))

@@ -6,6 +6,7 @@ import android.app.DatePickerDialog
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
@@ -40,14 +43,18 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,7 +110,8 @@ fun ExpForm(
     var selectedName by remember {
         mutableStateOf(formPrefs.getString(KEY_LAST_PERSONAL_ACCOUNT, "") ?: "")
     }
-    var selectedItem by remember { mutableStateOf("") }
+    var categoryFieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    val selectedItem = categoryFieldValue.text
     var expenditure by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
     var meal by remember { mutableIntStateOf(0) }
@@ -122,7 +130,8 @@ fun ExpForm(
     var transferRemark by remember { mutableStateOf("") }
 
     // --- Receipt States ---
-    var selectedReceiptCategory by remember { mutableStateOf("") }
+    var receiptCategoryFieldValue by remember { mutableStateOf(TextFieldValue("")) }
+    val selectedReceiptCategory = receiptCategoryFieldValue.text
     var expandedReceiptCategory by remember { mutableStateOf(false) }
 
     // Dropdown expansion states
@@ -276,20 +285,6 @@ fun ExpForm(
     val softTint by animateColorAsState(targetSoftTint, tween(220), label = "softTint")
     val softBorder by animateColorAsState(targetSoftBorder, tween(220), label = "softBorder")
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = accentColor,
-        unfocusedBorderColor = Color(0xFFCBD5E1),
-        focusedLabelColor = accentColor,
-        unfocusedLabelColor = Color(0xFF64748B),
-        focusedContainerColor = Color.White,
-        unfocusedContainerColor = Color(0xFFF8FAFC),
-        cursorColor = accentColor,
-        focusedLeadingIconColor = accentColor,
-        unfocusedLeadingIconColor = Color(0xFF64748B),
-        focusedTrailingIconColor = accentColor,
-        unfocusedTrailingIconColor = Color(0xFF64748B)
-    )
-
     val modeIcon: ImageVector = when (formMode) {
         "Regular Expenditure" -> Icons.Default.ArrowUpward
         "Money Transfer" -> Icons.Default.SwapHoriz
@@ -422,8 +417,8 @@ fun ExpForm(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(tabBg)
                                 .clickable { formMode = mode },
                             contentAlignment = Alignment.Center
@@ -436,7 +431,7 @@ fun ExpForm(
                                     imageVector = tabIcon,
                                     contentDescription = null,
                                     tint = tabFg,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = when (mode) {
@@ -445,7 +440,7 @@ fun ExpForm(
                                         else -> "Receipt"
                                     },
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     color = tabFg,
                                     maxLines = 1
                                 )
@@ -457,7 +452,7 @@ fun ExpForm(
 
             // Compact Main Form Card
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = Color.White,
                 border = BorderStroke(1.dp, expCardBorderBrush),
                 shadowElevation = 2.dp,
@@ -471,7 +466,7 @@ fun ExpForm(
                             .background(
                                 Brush.horizontalGradient(listOf(gradientStart, gradientEnd))
                             )
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -484,7 +479,7 @@ fun ExpForm(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp)
+                                        .size(26.dp)
                                         .clip(CircleShape)
                                         .background(Color.White.copy(alpha = 0.22f)),
                                     contentAlignment = Alignment.Center
@@ -493,17 +488,17 @@ fun ExpForm(
                                         imageVector = modeIcon,
                                         contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(17.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = when (formMode) {
                                         "Regular Expenditure" -> "Add Expenditure"
                                         "Money Transfer" -> "Account Transfer"
                                         else -> "Add Receipt / Income"
                                     },
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
@@ -534,8 +529,8 @@ fun ExpForm(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         // Missing Personal Account Warning Card
                         if (isMembersLoaded && personalAccounts.isEmpty()) {
@@ -587,169 +582,138 @@ fun ExpForm(
 
                         // ==================== REGULAR EXPENDITURE FIELDS ====================
                         if (formMode == "Regular Expenditure") {
-                            // NAME DROPDOWN (Personal Accounts Only)
-                            ExposedDropdownMenuBox(
-                                expanded = expandedName,
-                                onExpandedChange = { expandedName = !expandedName }
+                            // SLIM ACCOUNT ROW + INLINE "+ Add" BUTTON (matches Report chip styling)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedTextField(
-                                    value = selectedName,
-                                    onValueChange = {},
-                                    label = { Text("Personal Account", fontSize = 12.sp) },
-                                    placeholder = { Text("Choose account", fontSize = 13.sp) },
-                                    readOnly = true,
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.AccountBalanceWallet,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedName) },
-                                    colors = fieldColors,
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                ExposedDropdownMenu(
+                                ExposedDropdownMenuBox(
                                     expanded = expandedName,
-                                    onDismissRequest = { expandedName = false },
-                                    containerColor = Color.White
+                                    onExpandedChange = { expandedName = !expandedName },
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    personalAccounts.forEach { member ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = member.name,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = if (member.name == selectedName) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (member.name == selectedName) accentColor else Color(0xFF0F172A)
-                                                )
-                                            },
-                                            onClick = {
-                                                selectedName = member.name
-                                                formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, member.name) }
+                                    SlimAccountSelectBox(
+                                        value = selectedName,
+                                        placeholder = "Personal Account",
+                                        expanded = expandedName,
+                                        modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = expandedName,
+                                        onDismissRequest = { expandedName = false },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = Color.White,
+                                        shadowElevation = 8.dp,
+                                        border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.25f)),
+                                        modifier = Modifier.heightIn(max = 220.dp)
+                                    ) {
+                                        val accountNames = personalAccounts.map { it.name }
+                                        CompactCategorySuggestionList(
+                                            headerTitle = "Personal Accounts",
+                                            query = "",
+                                            allCategories = accountNames,
+                                            filteredCategories = accountNames,
+                                            selectedCategory = selectedName,
+                                            accentColor = Color(0xFF2563EB),
+                                            softTint = Color(0xFFEFF6FF),
+                                            onSelect = { accName ->
+                                                selectedName = accName
+                                                formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, accName) }
                                                 expandedName = false
                                             }
                                         )
                                     }
                                 }
-                            }
 
-                            // Small "+ Add" button right below Personal Account box
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFF3E5F5),
-                                    border = BorderStroke(1.dp, Color(0xFFCE93D8)),
-                                    modifier = Modifier.clickable { showQuickMemberDialog = true }
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFEFF6FF),
+                                    border = BorderStroke(1.dp, Color(0xFF93C5FD)),
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .clickable { showQuickMemberDialog = true }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        modifier = Modifier.padding(horizontal = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = "Add Personal Account or Group",
-                                            tint = Color(0xFF7B1FA2),
-                                            modifier = Modifier.size(13.dp)
+                                            tint = Color(0xFF2563EB),
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = "Add",
-                                            fontSize = 11.sp,
+                                            fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF7B1FA2)
+                                            color = Color(0xFF2563EB)
                                         )
                                     }
                                 }
                             }
 
-                            // CATEGORY (Editable Combo Box showing existing categories)
+                            // SLIM CATEGORY (Editable Combo Box showing report-style suggestions)
                             ExposedDropdownMenuBox(
                                 expanded = expandedCategory,
                                 onExpandedChange = { expandedCategory = it }
                             ) {
-                                OutlinedTextField(
-                                    value = selectedItem,
-                                    onValueChange = {
-                                        selectedItem = it
+                                SlimEditableValueField(
+                                    value = categoryFieldValue,
+                                    onValueChange = { newVal ->
+                                        val capped = newVal.text.take(MAX_CATEGORY_CHARS)
+                                        categoryFieldValue = newVal.copy(
+                                            text = capped,
+                                            selection = TextRange(
+                                                newVal.selection.start.coerceIn(0, capped.length),
+                                                newVal.selection.end.coerceIn(0, capped.length)
+                                            )
+                                        )
                                         expandedCategory = true
                                     },
-                                    label = { Text("Category (Select or Type)", fontSize = 12.sp) },
-                                    placeholder = { Text("Choose or type category", fontSize = 13.sp) },
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Category,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (selectedItem.isNotEmpty()) {
-                                                IconButton(
-                                                    onClick = {
-                                                        selectedItem = ""
-                                                        expandedCategory = true
-                                                    },
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Clear,
-                                                        contentDescription = "Clear category",
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedCategory)
+                                    placeholder = "Category (Select or Type)",
+                                    leadingIcon = Icons.Default.Category,
+                                    accentColor = Color(0xFF7C3AED),
+                                    counterText = "${selectedItem.length}/$MAX_CATEGORY_CHARS",
+                                    isLimitReached = selectedItem.length >= MAX_CATEGORY_CHARS,
+                                    showDropdownChevron = true,
+                                    expanded = expandedCategory,
+                                    onClear = if (selectedItem.isNotEmpty()) {
+                                        {
+                                            categoryFieldValue = TextFieldValue("")
+                                            expandedCategory = true
                                         }
-                                    },
-                                    colors = fieldColors,
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
+                                    } else null,
+                                    modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
                                 )
                                 ExposedDropdownMenu(
                                     expanded = expandedCategory,
                                     onDismissRequest = { expandedCategory = false },
-                                    containerColor = Color.White
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = Color.White,
+                                    shadowElevation = 8.dp,
+                                    border = BorderStroke(1.dp, Color(0xFF7C3AED).copy(alpha = 0.25f)),
+                                    modifier = Modifier.heightIn(max = 220.dp)
                                 ) {
-                                    val trimmedQuery = selectedItem.trim()
-                                    val hasExactMatch = dynamicCategories.any { it.equals(trimmedQuery, ignoreCase = true) }
-                                    if (trimmedQuery.isNotBlank() && !hasExactMatch) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = "Use \"$trimmedQuery\"",
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = accentColor
-                                                )
-                                            },
-                                            onClick = {
-                                                selectedItem = trimmedQuery
-                                                expandedCategory = false
-                                            }
-                                        )
-                                    }
-                                    filteredCategories.forEach { cat ->
-                                        DropdownMenuItem(
-                                            text = { Text(cat, fontSize = 14.sp, color = Color(0xFF0F172A)) },
-                                            onClick = {
-                                                selectedItem = cat
-                                                expandedCategory = false
-                                            }
-                                        )
-                                    }
+                                    CompactCategorySuggestionList(
+                                        headerTitle = "Item / Category",
+                                        query = selectedItem,
+                                        allCategories = dynamicCategories,
+                                        filteredCategories = filteredCategories,
+                                        selectedCategory = selectedItem,
+                                        accentColor = Color(0xFF7C3AED),
+                                        softTint = Color(0xFFF5F3FF),
+                                        onSelect = { cat ->
+                                            val capped = cat.take(MAX_CATEGORY_CHARS)
+                                            categoryFieldValue = TextFieldValue(
+                                                text = capped,
+                                                selection = TextRange(capped.length)
+                                            )
+                                            expandedCategory = false
+                                        }
+                                    )
                                 }
                             }
 
@@ -762,23 +726,15 @@ fun ExpForm(
                                 softBorder = softBorder
                             )
 
-                            OutlinedTextField(
+                            SlimEditableTextField(
                                 value = expenditure,
-                                onValueChange = { expenditure = it },
-                                label = { Text("Item / Note (Optional)", fontSize = 12.sp) },
-                                placeholder = { Text("Short note or item name", fontSize = 13.sp) },
-                                singleLine = true,
-                                textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.EditNote,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
+                                onValueChange = { expenditure = limitWords(it, MAX_REMARK_WORDS) },
+                                placeholder = "Item / Note (Optional)",
+                                leadingIcon = Icons.Default.EditNote,
+                                accentColor = accentColor,
+                                counterText = "${countWords(expenditure)}/${MAX_REMARK_WORDS}w",
+                                isLimitReached = countWords(expenditure) >= MAX_REMARK_WORDS,
+                                onClear = if (expenditure.isNotEmpty()) ({ expenditure = "" }) else null
                             )
                         }
                         // ==================== MONEY TRANSFER FIELDS ====================
@@ -787,49 +743,42 @@ fun ExpForm(
                                 expanded = expandedFromAccount,
                                 onExpandedChange = { expandedFromAccount = !expandedFromAccount }
                             ) {
-                                OutlinedTextField(
+                                SlimAccountSelectBox(
                                     value = fromAccount,
-                                    onValueChange = {},
-                                    label = { Text("From Account", fontSize = 12.sp) },
-                                    placeholder = { Text("Source account", fontSize = 13.sp) },
-                                    readOnly = true,
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.AccountBalanceWallet,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedFromAccount) },
-                                    colors = fieldColors,
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
+                                    placeholder = "From Account",
+                                    expanded = expandedFromAccount,
+                                    modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
                                 )
                                 ExposedDropdownMenu(
                                     expanded = expandedFromAccount,
                                     onDismissRequest = { expandedFromAccount = false },
-                                    containerColor = Color.White
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = Color.White,
+                                    shadowElevation = 8.dp,
+                                    border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.25f)),
+                                    modifier = Modifier.heightIn(max = 220.dp)
                                 ) {
-                                    personalAccounts.forEach { member ->
-                                        DropdownMenuItem(
-                                            text = { Text(member.name, fontSize = 14.sp, color = Color(0xFF0F172A)) },
-                                            onClick = {
-                                                fromAccount = member.name
-                                                expandedFromAccount = false
-                                            }
-                                        )
-                                    }
+                                    val accountNames = personalAccounts.map { it.name }
+                                    CompactCategorySuggestionList(
+                                        headerTitle = "From Account",
+                                        query = "",
+                                        allCategories = accountNames,
+                                        filteredCategories = accountNames,
+                                        selectedCategory = fromAccount,
+                                        accentColor = Color(0xFF2563EB),
+                                        softTint = Color(0xFFEFF6FF),
+                                        onSelect = { accName ->
+                                            fromAccount = accName
+                                            expandedFromAccount = false
+                                        }
+                                    )
                                 }
                             }
 
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(22.dp),
+                                    .height(18.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 1.dp)
@@ -837,89 +786,85 @@ fun ExpForm(
                                     shape = CircleShape,
                                     color = softTint,
                                     border = BorderStroke(1.dp, softBorder),
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(20.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.SwapVert,
                                             contentDescription = null,
                                             tint = accentColor,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(12.dp)
                                         )
                                     }
                                 }
                             }
 
-                            ExposedDropdownMenuBox(
-                                expanded = expandedToAccount,
-                                onExpandedChange = { expandedToAccount = !expandedToAccount }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedTextField(
-                                    value = toAccount,
-                                    onValueChange = {},
-                                    label = { Text("To Account", fontSize = 12.sp) },
-                                    placeholder = { Text("Destination account", fontSize = 13.sp) },
-                                    readOnly = true,
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.AccountBalanceWallet,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedToAccount) },
-                                    colors = fieldColors,
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                ExposedDropdownMenu(
+                                ExposedDropdownMenuBox(
                                     expanded = expandedToAccount,
-                                    onDismissRequest = { expandedToAccount = false },
-                                    containerColor = Color.White
+                                    onExpandedChange = { expandedToAccount = !expandedToAccount },
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    personalAccounts.filter { it.name != fromAccount }.forEach { member ->
-                                        DropdownMenuItem(
-                                            text = { Text(member.name, fontSize = 14.sp, color = Color(0xFF0F172A)) },
-                                            onClick = {
-                                                toAccount = member.name
+                                    SlimAccountSelectBox(
+                                        value = toAccount,
+                                        placeholder = "To Account",
+                                        expanded = expandedToAccount,
+                                        modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = expandedToAccount,
+                                        onDismissRequest = { expandedToAccount = false },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = Color.White,
+                                        shadowElevation = 8.dp,
+                                        border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.25f)),
+                                        modifier = Modifier.heightIn(max = 220.dp)
+                                    ) {
+                                        val toAccountNames = personalAccounts.filter { it.name != fromAccount }.map { it.name }
+                                        CompactCategorySuggestionList(
+                                            headerTitle = "To Account",
+                                            query = "",
+                                            allCategories = toAccountNames,
+                                            filteredCategories = toAccountNames,
+                                            selectedCategory = toAccount,
+                                            accentColor = Color(0xFF2563EB),
+                                            softTint = Color(0xFFEFF6FF),
+                                            onSelect = { accName ->
+                                                toAccount = accName
                                                 expandedToAccount = false
                                             }
                                         )
                                     }
                                 }
-                            }
 
-                            // Small "+ Add" button right below Account boxes
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFF3E5F5),
-                                    border = BorderStroke(1.dp, Color(0xFFCE93D8)),
-                                    modifier = Modifier.clickable { showQuickMemberDialog = true }
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFEFF6FF),
+                                    border = BorderStroke(1.dp, Color(0xFF93C5FD)),
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .clickable { showQuickMemberDialog = true }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        modifier = Modifier.padding(horizontal = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = "Add Personal Account or Group",
-                                            tint = Color(0xFF7B1FA2),
-                                            modifier = Modifier.size(13.dp)
+                                            tint = Color(0xFF2563EB),
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = "Add",
-                                            fontSize = 11.sp,
+                                            fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF7B1FA2)
+                                            color = Color(0xFF2563EB)
                                         )
                                     }
                                 }
@@ -934,105 +879,86 @@ fun ExpForm(
                                 softBorder = softBorder
                             )
 
-                            OutlinedTextField(
+                            SlimEditableTextField(
                                 value = transferRemark,
-                                onValueChange = { transferRemark = it },
-                                label = { Text("Remark (Optional)", fontSize = 12.sp) },
-                                placeholder = { Text("Add a transfer note", fontSize = 13.sp) },
-                                singleLine = true,
-                                textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.EditNote,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
+                                onValueChange = { transferRemark = limitWords(it, MAX_REMARK_WORDS) },
+                                placeholder = "Remark (Optional)",
+                                leadingIcon = Icons.Default.EditNote,
+                                accentColor = accentColor,
+                                counterText = "${countWords(transferRemark)}/${MAX_REMARK_WORDS}w",
+                                isLimitReached = countWords(transferRemark) >= MAX_REMARK_WORDS,
+                                onClear = if (transferRemark.isNotEmpty()) ({ transferRemark = "" }) else null
                             )
                         }
                         // ==================== RECEIPT / INCOME FIELDS ====================
                         else {
-                            ExposedDropdownMenuBox(
-                                expanded = expandedName,
-                                onExpandedChange = { expandedName = !expandedName }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedTextField(
-                                    value = selectedName,
-                                    onValueChange = {},
-                                    label = { Text("Personal Account", fontSize = 12.sp) },
-                                    placeholder = { Text("Choose account", fontSize = 13.sp) },
-                                    readOnly = true,
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.AccountBalanceWallet,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedName) },
-                                    colors = fieldColors,
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                ExposedDropdownMenu(
+                                ExposedDropdownMenuBox(
                                     expanded = expandedName,
-                                    onDismissRequest = { expandedName = false },
-                                    containerColor = Color.White
+                                    onExpandedChange = { expandedName = !expandedName },
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    personalAccounts.forEach { member ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = member.name,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = if (member.name == selectedName) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (member.name == selectedName) accentColor else Color(0xFF0F172A)
-                                                )
-                                            },
-                                            onClick = {
-                                                selectedName = member.name
-                                                formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, member.name) }
+                                    SlimAccountSelectBox(
+                                        value = selectedName,
+                                        placeholder = "Personal Account",
+                                        expanded = expandedName,
+                                        modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = expandedName,
+                                        onDismissRequest = { expandedName = false },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = Color.White,
+                                        shadowElevation = 8.dp,
+                                        border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.25f)),
+                                        modifier = Modifier.heightIn(max = 220.dp)
+                                    ) {
+                                        val accountNames = personalAccounts.map { it.name }
+                                        CompactCategorySuggestionList(
+                                            headerTitle = "Personal Accounts",
+                                            query = "",
+                                            allCategories = accountNames,
+                                            filteredCategories = accountNames,
+                                            selectedCategory = selectedName,
+                                            accentColor = Color(0xFF2563EB),
+                                            softTint = Color(0xFFEFF6FF),
+                                            onSelect = { accName ->
+                                                selectedName = accName
+                                                formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, accName) }
                                                 expandedName = false
                                             }
                                         )
                                     }
                                 }
-                            }
 
-                            // Small "+ Add" button right below Personal Account box
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFF3E5F5),
-                                    border = BorderStroke(1.dp, Color(0xFFCE93D8)),
-                                    modifier = Modifier.clickable { showQuickMemberDialog = true }
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFEFF6FF),
+                                    border = BorderStroke(1.dp, Color(0xFF93C5FD)),
+                                    modifier = Modifier
+                                        .height(40.dp)
+                                        .clickable { showQuickMemberDialog = true }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        modifier = Modifier.padding(horizontal = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Add,
                                             contentDescription = "Add Personal Account or Group",
-                                            tint = Color(0xFF7B1FA2),
-                                            modifier = Modifier.size(13.dp)
+                                            tint = Color(0xFF2563EB),
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = "Add",
-                                            fontSize = 11.sp,
+                                            fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF7B1FA2)
+                                            color = Color(0xFF2563EB)
                                         )
                                     }
                                 }
@@ -1042,80 +968,60 @@ fun ExpForm(
                                 expanded = expandedReceiptCategory,
                                 onExpandedChange = { expandedReceiptCategory = it }
                             ) {
-                                OutlinedTextField(
-                                    value = selectedReceiptCategory,
-                                    onValueChange = {
-                                        selectedReceiptCategory = it
+                                SlimEditableValueField(
+                                    value = receiptCategoryFieldValue,
+                                    onValueChange = { newVal ->
+                                        val capped = newVal.text.take(MAX_CATEGORY_CHARS)
+                                        receiptCategoryFieldValue = newVal.copy(
+                                            text = capped,
+                                            selection = TextRange(
+                                                newVal.selection.start.coerceIn(0, capped.length),
+                                                newVal.selection.end.coerceIn(0, capped.length)
+                                            )
+                                        )
                                         expandedReceiptCategory = true
                                     },
-                                    label = { Text("Receipt Category (Select or Type)", fontSize = 12.sp) },
-                                    placeholder = { Text("Choose or type category", fontSize = 13.sp) },
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Category,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (selectedReceiptCategory.isNotEmpty()) {
-                                                IconButton(
-                                                    onClick = {
-                                                        selectedReceiptCategory = ""
-                                                        expandedReceiptCategory = true
-                                                    },
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Clear,
-                                                        contentDescription = "Clear receipt category",
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedReceiptCategory)
+                                    placeholder = "Receipt Category (Select or Type)",
+                                    leadingIcon = Icons.Default.Category,
+                                    accentColor = Color(0xFF7C3AED),
+                                    counterText = "${selectedReceiptCategory.length}/$MAX_CATEGORY_CHARS",
+                                    isLimitReached = selectedReceiptCategory.length >= MAX_CATEGORY_CHARS,
+                                    showDropdownChevron = true,
+                                    expanded = expandedReceiptCategory,
+                                    onClear = if (selectedReceiptCategory.isNotEmpty()) {
+                                        {
+                                            receiptCategoryFieldValue = TextFieldValue("")
+                                            expandedReceiptCategory = true
                                         }
-                                    },
-                                    colors = fieldColors,
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
+                                    } else null,
+                                    modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
                                 )
                                 ExposedDropdownMenu(
                                     expanded = expandedReceiptCategory,
                                     onDismissRequest = { expandedReceiptCategory = false },
-                                    containerColor = Color.White
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = Color.White,
+                                    shadowElevation = 8.dp,
+                                    border = BorderStroke(1.dp, Color(0xFF7C3AED).copy(alpha = 0.25f)),
+                                    modifier = Modifier.heightIn(max = 220.dp)
                                 ) {
-                                    val trimmedQuery = selectedReceiptCategory.trim()
-                                    val hasExactMatch = dynamicReceiptCategories.any { it.equals(trimmedQuery, ignoreCase = true) }
-                                    if (trimmedQuery.isNotBlank() && !hasExactMatch) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = "Use \"$trimmedQuery\"",
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = accentColor
-                                                )
-                                            },
-                                            onClick = {
-                                                selectedReceiptCategory = trimmedQuery
-                                                expandedReceiptCategory = false
-                                            }
-                                        )
-                                    }
-                                    filteredReceiptCategories.forEach { cat ->
-                                        DropdownMenuItem(
-                                            text = { Text(cat, fontSize = 14.sp, color = Color(0xFF0F172A)) },
-                                            onClick = {
-                                                selectedReceiptCategory = cat
-                                                expandedReceiptCategory = false
-                                            }
-                                        )
-                                    }
+                                    CompactCategorySuggestionList(
+                                        headerTitle = "Receipt Categories",
+                                        query = selectedReceiptCategory,
+                                        allCategories = dynamicReceiptCategories,
+                                        filteredCategories = filteredReceiptCategories,
+                                        selectedCategory = selectedReceiptCategory,
+                                        accentColor = Color(0xFF7C3AED),
+                                        softTint = Color(0xFFF5F3FF),
+                                        onSelect = { cat ->
+                                            val capped = cat.take(MAX_CATEGORY_CHARS)
+                                            receiptCategoryFieldValue = TextFieldValue(
+                                                text = capped,
+                                                selection = TextRange(capped.length)
+                                            )
+                                            expandedReceiptCategory = false
+                                        }
+                                    )
                                 }
                             }
 
@@ -1128,62 +1034,55 @@ fun ExpForm(
                                 softBorder = softBorder
                             )
 
-                            OutlinedTextField(
+                            SlimEditableTextField(
                                 value = expenditure,
-                                onValueChange = { expenditure = it },
-                                label = { Text("Source / Note (Optional)", fontSize = 12.sp) },
-                                placeholder = { Text("Note or income source", fontSize = 13.sp) },
-                                singleLine = true,
-                                textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF0F172A)),
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.EditNote,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
+                                onValueChange = { expenditure = limitWords(it, MAX_REMARK_WORDS) },
+                                placeholder = "Source / Note (Optional)",
+                                leadingIcon = Icons.Default.EditNote,
+                                accentColor = accentColor,
+                                counterText = "${countWords(expenditure)}/${MAX_REMARK_WORDS}w",
+                                isLimitReached = countWords(expenditure) >= MAX_REMARK_WORDS,
+                                onClear = if (expenditure.isNotEmpty()) ({ expenditure = "" }) else null
                             )
                         }
 
                         // COMPACT SINGLE-ROW DATE PICKER + QUICK STEP CONTROLS
+                        // SLEEK COMPACT COLORFUL DATE PICKER ROW (32dp)
                         val isToday = remember(dateInput) {
                             dateInput == dateFormat.format(Date())
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFF8FAFC),
-                                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                shape = RoundedCornerShape(9.dp),
+                                color = Color(0xFFECFDF5),
+                                border = BorderStroke(1.dp, Color(0xFF6EE7B7)),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp)
+                                    .height(32.dp)
                                     .clickable { openDatePicker() }
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(horizontal = 10.dp),
+                                        .padding(horizontal = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.CalendarToday,
                                         contentDescription = "Select Date",
-                                        tint = accentColor,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = Color(0xFF047857),
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = dateInput,
-                                        fontSize = 13.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0F172A),
+                                        color = Color(0xFF065F46),
                                         maxLines = 1
                                     )
                                 }
@@ -1191,40 +1090,40 @@ fun ExpForm(
 
                             Surface(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(32.dp)
                                     .clickable { stepDate(-1) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFF1F5F9),
-                                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                                shape = RoundedCornerShape(9.dp),
+                                color = Color(0xFFF5F3FF),
+                                border = BorderStroke(1.dp, Color(0xFFC4B5FD))
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.ChevronLeft,
                                         contentDescription = "Previous day",
-                                        tint = Color(0xFF334155),
-                                        modifier = Modifier.size(20.dp)
+                                        tint = Color(0xFF6D28D9),
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
 
                             Surface(
                                 modifier = Modifier
-                                    .height(40.dp)
+                                    .height(32.dp)
                                     .clickable { setTodayDate() },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isToday) Color(0xFF0F172A) else Color(0xFFEFF6FF),
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (isToday) Color(0xFF2563EB) else Color(0xFFEFF6FF),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isToday) Color(0xFF0F172A) else Color(0xFFBFDBFE)
+                                    if (isToday) Color(0xFF1D4ED8) else Color(0xFF93C5FD)
                                 )
                             ) {
                                 Box(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "Today",
-                                        fontSize = 12.sp,
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isToday) Color.White else Color(0xFF1D4ED8)
                                     )
@@ -1233,18 +1132,18 @@ fun ExpForm(
 
                             Surface(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(32.dp)
                                     .clickable { stepDate(1) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFF1F5F9),
-                                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                                shape = RoundedCornerShape(9.dp),
+                                color = Color(0xFFF5F3FF),
+                                border = BorderStroke(1.dp, Color(0xFFC4B5FD))
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.ChevronRight,
                                         contentDescription = "Next day",
-                                        tint = Color(0xFF334155),
-                                        modifier = Modifier.size(20.dp)
+                                        tint = Color(0xFF6D28D9),
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -1274,12 +1173,12 @@ fun ExpForm(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 2.dp)
-                                .height(48.dp)
+                                .height(42.dp)
                                 .shadow(
-                                    elevation = if (isFormValid) 4.dp else 0.dp,
-                                    shape = RoundedCornerShape(13.dp)
+                                    elevation = if (isFormValid) 3.dp else 0.dp,
+                                    shape = RoundedCornerShape(11.dp)
                                 )
-                                .clip(RoundedCornerShape(13.dp))
+                                .clip(RoundedCornerShape(11.dp))
                                 .background(submitBrush)
                                 .clickable(enabled = isFormValid) {
                                     when (formMode) {
@@ -1300,7 +1199,7 @@ fun ExpForm(
                                             Toast.makeText(context, "Expenditure added successfully ✅", Toast.LENGTH_SHORT).show()
 
                                             formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, selectedName) }
-                                            selectedItem = ""
+                                            categoryFieldValue = TextFieldValue("")
                                             expenditure = ""
                                             price = ""
                                             meal = 0
@@ -1358,7 +1257,7 @@ fun ExpForm(
                                             Toast.makeText(context, "Receipt added successfully ✅", Toast.LENGTH_SHORT).show()
 
                                             formPrefs.edit { putString(KEY_LAST_PERSONAL_ACCOUNT, selectedName) }
-                                            selectedReceiptCategory = ""
+                                            receiptCategoryFieldValue = TextFieldValue("")
                                             expenditure = ""
                                             price = ""
                                         }
@@ -1378,7 +1277,7 @@ fun ExpForm(
                                     imageVector = if (formMode == "Money Transfer") Icons.Default.SwapHoriz else Icons.Default.CheckCircle,
                                     contentDescription = null,
                                     tint = if (isFormValid) Color.White else Color(0xFF64748B),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = when (formMode) {
@@ -1386,7 +1285,7 @@ fun ExpForm(
                                         "Money Transfer" -> "Execute Transfer"
                                         else -> "Save Receipt"
                                     },
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isFormValid) Color.White else Color(0xFF64748B)
                                 )
@@ -1533,6 +1432,243 @@ fun ExpForm(
 }
 
 @Composable
+private fun SlimAccountSelectBox(
+    value: String,
+    placeholder: String,
+    expanded: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accentBlue = Color(0xFF2563EB)
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "accountArrow"
+    )
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (expanded) Color.White else Color(0xFFEFF6FF),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) accentBlue else accentBlue.copy(alpha = 0.35f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.AccountBalanceWallet,
+                contentDescription = null,
+                tint = accentBlue,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = value.ifBlank { placeholder },
+                fontSize = 12.5.sp,
+                fontWeight = if (value.isNotBlank()) FontWeight.Bold else FontWeight.Medium,
+                color = if (value.isNotBlank()) Color(0xFF0F172A) else Color(0xFF64748B),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = accentBlue,
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(arrowRotation)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SlimEditableValueField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    leadingIcon: ImageVector,
+    accentColor: Color,
+    counterText: String,
+    isLimitReached: Boolean,
+    showDropdownChevron: Boolean,
+    expanded: Boolean,
+    onClear: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "editableArrow"
+    )
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (expanded) Color.White else accentColor.copy(alpha = 0.06f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) accentColor else accentColor.copy(alpha = 0.3f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 10.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.text.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 12.sp,
+                        color = Color(0xFF64748B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0F172A)
+                    ),
+                    cursorBrush = SolidColor(accentColor),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                text = counterText,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isLimitReached) Color(0xFFDC2626) else Color(0xFF94A3B8)
+            )
+            if (onClear != null) {
+                Icon(
+                    imageVector = Icons.Default.Clear,
+                    contentDescription = "Clear",
+                    tint = Color(0xFF64748B),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .clickable { onClear() }
+                )
+            }
+            if (showDropdownChevron) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(arrowRotation)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlimEditableTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    leadingIcon: ImageVector,
+    accentColor: Color,
+    counterText: String,
+    isLimitReached: Boolean,
+    onClear: (() -> Unit)?
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFFF8FAFC),
+        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 10.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = accentColor.copy(alpha = 0.85f),
+                modifier = Modifier.size(16.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 12.sp,
+                        color = Color(0xFF64748B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF0F172A)
+                    ),
+                    cursorBrush = SolidColor(accentColor),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                text = counterText,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isLimitReached) Color(0xFFDC2626) else Color(0xFF94A3B8)
+            )
+            if (onClear != null) {
+                Icon(
+                    imageVector = Icons.Default.Clear,
+                    contentDescription = "Clear",
+                    tint = Color(0xFF64748B),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .clickable { onClear() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CompactAmountInput(
     value: String,
     onValueChange: (String) -> Unit,
@@ -1541,22 +1677,24 @@ private fun CompactAmountInput(
     softTint: Color,
     softBorder: Color
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-        placeholder = {
-            Text(
-                text = "0.00",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = accentColor.copy(alpha = 0.35f)
-            )
-        },
-        leadingIcon = {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = softTint,
+        border = BorderStroke(1.2.dp, softBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
                     .background(accentColor.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
@@ -1564,28 +1702,218 @@ private fun CompactAmountInput(
                 Text(
                     text = "₹",
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     color = accentColor
                 )
             }
-        },
-        textStyle = TextStyle(
-            fontSize = 19.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = Color(0xFF0F172A)
-        ),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = accentColor,
-            unfocusedBorderColor = softBorder,
-            focusedContainerColor = Color.White,
-            unfocusedContainerColor = softTint,
-            focusedLabelColor = accentColor,
-            unfocusedLabelColor = accentColor.copy(alpha = 0.9f),
-            cursorColor = accentColor
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = "$label — 0.00",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor.copy(alpha = 0.45f),
+                        maxLines = 1
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = TextStyle(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF0F172A)
+                    ),
+                    cursorBrush = SolidColor(accentColor),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (value.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Default.Clear,
+                    contentDescription = "Clear amount",
+                    tint = accentColor.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .clickable { onValueChange("") }
+                )
+            }
+        }
+    }
+}
+
+private const val MAX_CATEGORY_CHARS = 20
+private const val MAX_REMARK_WORDS = 15
+
+private fun countWords(text: String): Int =
+    text.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+
+private fun limitWords(input: String, maxWords: Int = MAX_REMARK_WORDS): String {
+    val words = input.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.size < maxWords) return input
+    if (words.size == maxWords && input.lastOrNull()?.isWhitespace() != true) return input
+    if (words.size == maxWords) return input.trimEnd()
+
+    var count = 0
+    var inWord = false
+    val sb = StringBuilder()
+    for (ch in input) {
+        if (!ch.isWhitespace()) {
+            if (!inWord) {
+                if (count >= maxWords) break
+                count++
+                inWord = true
+            }
+            sb.append(ch)
+        } else {
+            if (inWord && count < maxWords) {
+                sb.append(ch)
+            }
+            inWord = false
+        }
+    }
+    return sb.toString().trimEnd()
+}
+
+@Composable
+internal fun CompactCategorySuggestionList(
+    headerTitle: String,
+    query: String,
+    allCategories: List<String>,
+    filteredCategories: List<String>,
+    selectedCategory: String,
+    accentColor: Color,
+    softTint: Color,
+    onSelect: (String) -> Unit
+) {
+    val trimmedQuery = query.trim()
+    val hasExactMatch = allCategories.any { it.equals(trimmedQuery, ignoreCase = true) }
+
+    // Compact themed header matching report page MultiSelectDropdownFilter
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(accentColor.copy(alpha = 0.08f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = headerTitle,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(accentColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "${filteredCategories.size}",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+            }
+        }
+    }
+    HorizontalDivider(color = accentColor.copy(alpha = 0.14f), thickness = 0.6.dp)
+    Spacer(modifier = Modifier.height(3.dp))
+
+    if (trimmedQuery.isNotBlank() && !hasExactMatch) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(softTint)
+                .clickable { onSelect(trimmedQuery) }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(accentColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+            Text(
+                text = "Use \"$trimmedQuery\"",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        HorizontalDivider(color = accentColor.copy(alpha = 0.1f), thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+    }
+
+    filteredCategories.forEachIndexed { idx, cat ->
+        val isSelected = cat.equals(selectedCategory.trim(), ignoreCase = true)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isSelected) accentColor.copy(alpha = 0.12f) else Color.Transparent)
+                .clickable { onSelect(cat) }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) accentColor else Color(0xFFCBD5E1))
+            )
+            Text(
+                text = cat,
+                fontSize = 11.5.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isSelected) accentColor else Color(0xFF1E293B),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        if (idx < filteredCategories.lastIndex) {
+            HorizontalDivider(
+                color = Color(0xFFF1F5F9),
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(3.dp))
 }

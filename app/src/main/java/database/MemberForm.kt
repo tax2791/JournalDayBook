@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,21 +15,34 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kushal.mealapp.BannerAdView
@@ -72,7 +86,7 @@ fun MemberForm(
     // Personal Account specific fields
     var accountType by remember { mutableStateOf("Savings") }
     var expandedAccountType by remember { mutableStateOf(false) }
-    val accountTypes = listOf("Savings", "Deposit", "Credit Card", "Cash Wallet", "Current","Investment", "Other")
+    val accountTypes = listOf("Savings", "Deposit", "Credit Card", "Cash Wallet", "Current", "Investment", "Other")
 
     // Group Member specific fields
     var groupName by remember { mutableStateOf("") }
@@ -90,11 +104,13 @@ fun MemberForm(
         }
     }
 
-    val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val scrollState = rememberScrollState()
 
-    fun showDatePicker(onDateSelected: (Date) -> Unit) {
-        val calendar = Calendar.getInstance()
+    fun showDatePicker(initialDate: Date? = null, onDateSelected: (Date) -> Unit) {
+        val calendar = Calendar.getInstance().apply {
+            if (initialDate != null) time = initialDate
+        }
         DatePickerDialog(
             context,
             { _, year, month, dayOfMonth ->
@@ -107,8 +123,32 @@ fun MemberForm(
         ).show()
     }
 
-    val accentColor = if (entryType == "Group Member") Color(0xFF1976D2) else Color(0xFF7B1FA2)
-    val headerBgColor = if (entryType == "Group Member") Color(0xFFE3F2FD) else Color(0xFFF3E5F5)
+    val isGroup = entryType == "Group Member"
+    val accentColor by animateColorAsState(
+        if (isGroup) Color(0xFF2563EB) else Color(0xFF7C3AED),
+        tween(200),
+        label = "memberAccent"
+    )
+    val gradientStart by animateColorAsState(
+        if (isGroup) Color(0xFF1D4ED8) else Color(0xFF7C3AED),
+        tween(200),
+        label = "memberGradStart"
+    )
+    val gradientEnd by animateColorAsState(
+        if (isGroup) Color(0xFF0284C7) else Color(0xFF2563EB),
+        tween(200),
+        label = "memberGradEnd"
+    )
+    val softTint by animateColorAsState(
+        if (isGroup) Color(0xFFEFF6FF) else Color(0xFFF5F3FF),
+        tween(200),
+        label = "memberSoftTint"
+    )
+    val softBorder by animateColorAsState(
+        if (isGroup) Color(0xFF93C5FD) else Color(0xFFC4B5FD),
+        tween(200),
+        label = "memberSoftBorder"
+    )
 
     val cardBorderBrush = remember {
         Brush.linearGradient(
@@ -135,7 +175,7 @@ fun MemberForm(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
@@ -143,11 +183,11 @@ fun MemberForm(
                             "Member & Account",
                             color = Color(0xFF0F172A),
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 17.sp
+                            fontSize = 16.sp
                         )
                         Text(
                             "Add Personal Accounts or Group Members",
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             color = Color(0xFF64748B)
                         )
                     }
@@ -173,12 +213,12 @@ fun MemberForm(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Sleek Compact Mode Selector Pill Card
+            // Sleek Compact Mode Selector Pill Card (32dp)
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = Color.White,
                 border = BorderStroke(1.dp, cardBorderBrush),
                 shadowElevation = 1.dp,
@@ -207,8 +247,8 @@ fun MemberForm(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(tabBg)
                                 .clickable { entryType = type },
                             contentAlignment = Alignment.Center
@@ -226,9 +266,9 @@ fun MemberForm(
                 }
             }
 
-            // Main Form Container Card
+            // Sleek Main Form Card
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = Color.White,
                 border = BorderStroke(1.dp, cardBorderBrush),
                 shadowElevation = 2.dp,
@@ -239,33 +279,25 @@ fun MemberForm(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    if (entryType == "Group Member") {
-                                        listOf(Color(0xFF1D4ED8), Color(0xFF0284C7))
-                                    } else {
-                                        listOf(Color(0xFF7C3AED), Color(0xFFDB2777))
-                                    }
-                                )
-                            )
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .background(Brush.horizontalGradient(listOf(gradientStart, gradientEnd)))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (entryType == "Group Member") "👥" else "💳",
-                                    fontSize = 14.sp
+                                    text = if (isGroup) "👥" else "💳",
+                                    fontSize = 13.sp
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (entryType == "Group Member") "Add Group Member" else "Add Personal Account",
+                                text = if (isGroup) "Add Group Member" else "Add Personal Account",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -273,31 +305,29 @@ fun MemberForm(
                         }
                     }
 
-                    // Compact Form Fields Column
+                    // Slim Compact Form Body
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 11.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         // Limit Warning Banner Card
                         if (!isProUser && allMembers.size >= 10) {
-                            Card(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        val intent = Intent(context, com.kushal.mealapp.ProBillingActivity::class.java)
-                                        context.startActivity(intent)
+                                        context.startActivity(Intent(context, com.kushal.mealapp.ProBillingActivity::class.java))
                                     },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                                )
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFEF2F2),
+                                border = BorderStroke(1.dp, Color(0xFFFECACA))
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(14.dp),
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -305,116 +335,83 @@ fun MemberForm(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("👑", fontSize = 26.sp)
-                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text("👑", fontSize = 18.sp)
+                                        Spacer(modifier = Modifier.width(7.dp))
                                         Column {
                                             Text(
                                                 text = "Free Limit Reached (10/10)",
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF991B1B)
                                             )
                                             Text(
-                                                text = "Upgrade to PRO for unlimited group members & personal accounts.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
+                                                text = "Upgrade to PRO for unlimited accounts.",
+                                                fontSize = 10.sp,
+                                                color = Color(0xFFB91C1C)
                                             )
                                         }
                                     }
-                                    Button(
-                                        onClick = {
-                                            val intent = Intent(context, com.kushal.mealapp.ProBillingActivity::class.java)
-                                            context.startActivity(intent)
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                        shape = RoundedCornerShape(10.dp)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFFDC2626)
                                     ) {
-                                        Text("Upgrade", fontSize = 12.sp)
+                                        Text(
+                                            text = "Upgrade",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
                                     }
                                 }
                             }
                         }
+
                         // 1. Group Name Input (Group Member only)
-                        if (entryType == "Group Member") {
+                        if (isGroup) {
                             ExposedDropdownMenuBox(
                                 expanded = expandedGroupName && existingGroupNames.isNotEmpty(),
                                 onExpandedChange = { expandedGroupName = !expandedGroupName },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                OutlinedTextField(
+                                MemberSlimTextField(
                                     value = groupName,
                                     onValueChange = {
                                         groupName = it
                                         expandedGroupName = true
                                     },
-                                    label = { Text("Group Name (Optional e.g. Mess, Flat 101, Batch A)") },
-                                    singleLine = true,
-                                    trailingIcon = {
-                                        if (existingGroupNames.isNotEmpty()) {
-                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedGroupName)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
+                                    placeholder = "Group Name (e.g. Mess, Flat 101)",
+                                    leadingIcon = Icons.Default.Group,
+                                    accentColor = Color(0xFF2563EB),
+                                    softTint = Color(0xFFEFF6FF),
+                                    softBorder = Color(0xFF93C5FD),
+                                    showChevron = existingGroupNames.isNotEmpty(),
+                                    expanded = expandedGroupName && existingGroupNames.isNotEmpty(),
+                                    modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
                                 )
                                 if (existingGroupNames.isNotEmpty()) {
                                     ExposedDropdownMenu(
                                         expanded = expandedGroupName,
-                                        onDismissRequest = { expandedGroupName = false }
+                                        onDismissRequest = { expandedGroupName = false },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = Color.White,
+                                        shadowElevation = 8.dp,
+                                        border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.25f)),
+                                        modifier = Modifier.heightIn(max = 200.dp)
                                     ) {
-                                        existingGroupNames.forEach { existingGroup ->
-                                            DropdownMenuItem(
-                                                text = { Text(existingGroup) },
-                                                onClick = {
-                                                    groupName = existingGroup
-                                                    expandedGroupName = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Member Name Input
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            label = { Text(if (entryType == "Group Member") "Group Member Name" else "Account Label / Name") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        // 3. Personal Account Sub-Type Dropdown
-                        if (entryType == "Personal Account") {
-                            ExposedDropdownMenuBox(
-                                expanded = expandedAccountType,
-                                onExpandedChange = { expandedAccountType = !expandedAccountType },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedTextField(
-                                    value = accountType,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Account Sub-Type") },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedAccountType) },
-                                    modifier = Modifier
-                                        .menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
-                                        .fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = expandedAccountType,
-                                    onDismissRequest = { expandedAccountType = false }
-                                ) {
-                                    accountTypes.forEach { type ->
-                                        DropdownMenuItem(
-                                            text = { Text(type) },
-                                            onClick = {
-                                                accountType = type
-                                                expandedAccountType = false
+                                        CompactCategorySuggestionList(
+                                            headerTitle = "Existing Groups",
+                                            query = groupName,
+                                            allCategories = existingGroupNames,
+                                            filteredCategories = existingGroupNames.filter {
+                                                groupName.isBlank() || it.contains(groupName.trim(), ignoreCase = true)
+                                            },
+                                            selectedCategory = groupName,
+                                            accentColor = Color(0xFF2563EB),
+                                            softTint = Color(0xFFEFF6FF),
+                                            onSelect = { selected ->
+                                                groupName = selected
+                                                expandedGroupName = false
                                             }
                                         )
                                     }
@@ -422,121 +419,332 @@ fun MemberForm(
                             }
                         }
 
-                        // 4. Opening Balance (₹)
-                        OutlinedTextField(
-                            value = openingBalance,
-                            onValueChange = { openingBalance = it },
-                            label = { Text("Opening Balance (₹)") },
-                            leadingIcon = { Text("₹", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = accentColor) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
+                        // 2. Account / Member Name Input (40dp slim)
+                        MemberSlimTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            placeholder = if (isGroup) "Group Member Name" else "Account Label / Name",
+                            leadingIcon = Icons.Default.Person,
+                            accentColor = accentColor,
+                            softTint = softTint,
+                            softBorder = softBorder
                         )
 
-                        // 5. Opening / Join Date Field
-                        OutlinedTextField(
-                            value = joinDate?.let { dateFormat.format(it) } ?: "Select Opening Balance Date",
-                            onValueChange = {},
-                            label = { Text(if (entryType == "Group Member") "Join Date / Opening Date" else "Opening Balance Date") },
-                            readOnly = true,
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.DateRange,
-                                    contentDescription = "Select Date",
-                                    modifier = Modifier.clickable { showDatePicker { joinDate = it } }
+                        // 3. Account Type Dropdown (Personal Account only, 40dp slim)
+                        if (!isGroup) {
+                            ExposedDropdownMenuBox(
+                                expanded = expandedAccountType,
+                                onExpandedChange = { expandedAccountType = !expandedAccountType }
+                            ) {
+                                MemberSlimSelectBox(
+                                    value = accountType,
+                                    placeholder = "Account Type",
+                                    leadingIcon = Icons.Default.Category,
+                                    accentColor = Color(0xFF7C3AED),
+                                    expanded = expandedAccountType,
+                                    modifier = Modifier.menuAnchor(type = ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true)
                                 )
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        // 6. Exit Date (Group Members only)
-                        if (entryType == "Group Member") {
-                            OutlinedTextField(
-                                value = exitDate?.let { dateFormat.format(it) } ?: "Select Exit Date (Optional)",
-                                onValueChange = {},
-                                label = { Text("Exit Date (Optional)") },
-                                readOnly = true,
-                                trailingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.DateRange,
-                                        contentDescription = "Select Exit Date",
-                                        modifier = Modifier.clickable { showDatePicker { exitDate = it } }
+                                ExposedDropdownMenu(
+                                    expanded = expandedAccountType,
+                                    onDismissRequest = { expandedAccountType = false },
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = Color.White,
+                                    shadowElevation = 8.dp,
+                                    border = BorderStroke(1.dp, Color(0xFF7C3AED).copy(alpha = 0.25f)),
+                                    modifier = Modifier.heightIn(max = 220.dp)
+                                ) {
+                                    CompactCategorySuggestionList(
+                                        headerTitle = "Account Type",
+                                        query = "",
+                                        allCategories = accountTypes,
+                                        filteredCategories = accountTypes,
+                                        selectedCategory = accountType,
+                                        accentColor = Color(0xFF7C3AED),
+                                        softTint = Color(0xFFF5F3FF),
+                                        onSelect = { type ->
+                                            accountType = type
+                                            expandedAccountType = false
+                                        }
                                     )
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            )
+                                }
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Submit Button
-                        val isFormValid = name.isNotBlank() && joinDate != null
-                        val isLimitReached = !isProUser && allMembers.size >= 10
-
-                        Button(
-                            onClick = {
-                                if (isLimitReached) {
-                                    showProDialog = true
-                                    return@Button
-                                }
-
-                                val balanceValue = openingBalance.toDoubleOrNull() ?: 0.0
-
-                                if (entryType == "Group Member") {
-                                    viewModel.addGroupMember(
-                                        name = name.trim(),
-                                        openingBalance = balanceValue,
-                                        joinDate = joinDate!!,
-                                        exitDate = exitDate,
-                                        groupName = groupName.trim()
-                                    )
-                                } else {
-                                    viewModel.addPersonalAccount(
-                                        accountName = name.trim(),
-                                        accountType = accountType,
-                                        openingBalance = balanceValue,
-                                        joinDate = joinDate!!,
-                                        exitDate = exitDate
-                                    )
-                                }
-
-                                Toast.makeText(
-                                    context,
-                                    if (entryType == "Group Member") "Group member added successfully ✅" else "Personal account added successfully ✅",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-
-                                val savedName = name.trim()
-                                val savedType = entryType
-
-                                name = ""
-                                groupName = ""
-                                openingBalance = ""
-                                joinDate = Date()
-                                exitDate = null
-
-                                DriveBackupManager.syncAutomatically(context)
-                                onAccountCreated?.invoke(savedType, savedName)
-                                onFormSubmitted()
-                            },
-                            enabled = if (isLimitReached) true else isFormValid,
+                        // 4. Opening Balance (₹) (42dp slim)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = softTint,
+                            border = BorderStroke(1.2.dp, softBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isLimitReached) MaterialTheme.colorScheme.error else if (entryType == "Group Member") Color(0xFF1D4ED8) else Color(0xFF7C3AED)
-                            )
+                                .height(42.dp)
                         ) {
-                            Text(
-                                text = if (isLimitReached) "👑 Upgrade to PRO to Add Members" else if (entryType == "Group Member") "Save Group Member" else "Save Personal Account",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "₹",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.sp,
+                                        color = accentColor
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (openingBalance.isEmpty()) {
+                                        Text(
+                                            text = "Opening Balance — 0.00",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accentColor.copy(alpha = 0.45f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = openingBalance,
+                                        onValueChange = { openingBalance = it },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        textStyle = TextStyle(
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF0F172A)
+                                        ),
+                                        cursorBrush = SolidColor(accentColor),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (openingBalance.isNotEmpty()) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = "Clear balance",
+                                        tint = accentColor.copy(alpha = 0.7f),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .clickable { openingBalance = "" }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 5. Sleek Compact Colorful Opening / Join Date Row (32dp)
+                        val joinDateStr = joinDate?.let { dateFormat.format(it) } ?: "Select Date"
+                        val isJoinToday = joinDateStr == dateFormat.format(Date())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = Color(0xFFECFDF5),
+                                border = BorderStroke(1.dp, Color(0xFF6EE7B7)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clickable { showDatePicker(joinDate) { joinDate = it } }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarToday,
+                                        contentDescription = "Select Date",
+                                        tint = Color(0xFF047857),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isGroup) "Join: $joinDateStr" else "Op Date: $joinDateStr",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF065F46),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (isJoinToday) Color(0xFF2563EB) else Color(0xFFEFF6FF),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isJoinToday) Color(0xFF1D4ED8) else Color(0xFF93C5FD)
+                                ),
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .clickable { joinDate = Date() }
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Today",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isJoinToday) Color.White else Color(0xFF1D4ED8)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 6. Optional Exit Date Row (Group Members only, 32dp colorful)
+                        if (isGroup) {
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = Color(0xFFFFF1F2),
+                                border = BorderStroke(1.dp, Color(0xFFFDA4AF)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(32.dp)
+                                    .clickable { showDatePicker(exitDate) { exitDate = it } }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarToday,
+                                            contentDescription = "Select Exit Date",
+                                            tint = Color(0xFFBE123C),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = exitDate?.let { "Exit: ${dateFormat.format(it)}" } ?: "Exit Date (Optional)",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (exitDate != null) Color(0xFF9F1239) else Color(0xFFBE123C).copy(alpha = 0.7f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (exitDate != null) {
+                                        Icon(
+                                            imageVector = Icons.Default.Clear,
+                                            contentDescription = "Clear exit date",
+                                            tint = Color(0xFFBE123C),
+                                            modifier = Modifier
+                                                .size(15.dp)
+                                                .clip(CircleShape)
+                                                .clickable { exitDate = null }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Slim Gradient Submit Button (42dp)
+                        val isFormValid = name.isNotBlank() && joinDate != null
+                        val isLimitReached = !isProUser && allMembers.size >= 10
+                        val submitBrush = when {
+                            isLimitReached -> Brush.horizontalGradient(listOf(Color(0xFFDC2626), Color(0xFFB91C1C)))
+                            isFormValid -> Brush.horizontalGradient(listOf(gradientStart, gradientEnd))
+                            else -> Brush.horizontalGradient(listOf(Color(0xFFCBD5E1), Color(0xFFCBD5E1)))
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                                .height(42.dp)
+                                .shadow(
+                                    elevation = if (isFormValid || isLimitReached) 3.dp else 0.dp,
+                                    shape = RoundedCornerShape(11.dp)
+                                )
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(submitBrush)
+                                .clickable(enabled = isLimitReached || isFormValid) {
+                                    if (isLimitReached) {
+                                        showProDialog = true
+                                        return@clickable
+                                    }
+
+                                    val balanceValue = openingBalance.toDoubleOrNull() ?: 0.0
+
+                                    if (isGroup) {
+                                        viewModel.addGroupMember(
+                                            name = name.trim(),
+                                            openingBalance = balanceValue,
+                                            joinDate = joinDate!!,
+                                            exitDate = exitDate,
+                                            groupName = groupName.trim()
+                                        )
+                                    } else {
+                                        viewModel.addPersonalAccount(
+                                            accountName = name.trim(),
+                                            accountType = accountType,
+                                            openingBalance = balanceValue,
+                                            joinDate = joinDate!!,
+                                            exitDate = exitDate
+                                        )
+                                    }
+
+                                    Toast.makeText(
+                                        context,
+                                        if (isGroup) "Group member added successfully ✅" else "Personal account added successfully ✅",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+
+                                    val savedName = name.trim()
+                                    val savedType = entryType
+
+                                    name = ""
+                                    groupName = ""
+                                    openingBalance = ""
+                                    joinDate = Date()
+                                    exitDate = null
+
+                                    DriveBackupManager.syncAutomatically(context)
+                                    onAccountCreated?.invoke(savedType, savedName)
+                                    onFormSubmitted()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = if (isFormValid || isLimitReached) Color.White else Color(0xFF64748B),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        isLimitReached -> "👑 Upgrade to PRO"
+                                        isGroup -> "Save Group Member"
+                                        else -> "Save Personal Account"
+                                    },
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isFormValid || isLimitReached) Color.White else Color(0xFF64748B)
+                                )
+                            }
                         }
                     }
                 }
@@ -577,8 +785,7 @@ fun MemberForm(
                     Button(
                         onClick = {
                             showProDialog = false
-                            val intent = Intent(context, com.kushal.mealapp.ProBillingActivity::class.java)
-                            context.startActivity(intent)
+                            context.startActivity(Intent(context, com.kushal.mealapp.ProBillingActivity::class.java))
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0)),
                         shape = RoundedCornerShape(8.dp)
@@ -595,5 +802,154 @@ fun MemberForm(
         }
 
         GlobalCalculatorOverlay()
+    }
+}
+
+@Composable
+private fun MemberSlimTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    leadingIcon: ImageVector,
+    accentColor: Color,
+    softTint: Color,
+    softBorder: Color,
+    showChevron: Boolean = false,
+    expanded: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "memberFieldArrow"
+    )
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (expanded) Color.White else softTint.copy(alpha = 0.7f),
+        border = BorderStroke(1.dp, if (expanded) accentColor else softBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 10.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 12.sp,
+                        color = Color(0xFF64748B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0F172A)
+                    ),
+                    cursorBrush = SolidColor(accentColor),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (value.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Default.Clear,
+                    contentDescription = "Clear",
+                    tint = Color(0xFF64748B),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .clickable { onValueChange("") }
+                )
+            }
+            if (showChevron) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(arrowRotation)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemberSlimSelectBox(
+    value: String,
+    placeholder: String,
+    leadingIcon: ImageVector,
+    accentColor: Color,
+    expanded: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "memberSelectArrow"
+    )
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (expanded) Color.White else accentColor.copy(alpha = 0.06f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) accentColor else accentColor.copy(alpha = 0.3f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = value.ifBlank { placeholder },
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (value.isNotBlank()) Color(0xFF0F172A) else Color(0xFF64748B),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(arrowRotation)
+            )
+        }
     }
 }

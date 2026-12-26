@@ -301,7 +301,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
                 )
 
-                // 4. Combined Reports (Summary, Account & Monthly)
+                // 4. Unified Reports (Summary, Date-wise & Account-wise via 3-dot menu)
                 NavigationDrawerItem(
                     label = { Text("Reports", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
                     icon = { Icon(Icons.Outlined.BarChart, contentDescription = null, tint = Color(0xFF2563EB)) },
@@ -670,7 +670,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                             Spacer(modifier = Modifier.height(2.dp))
                             MenuSectionHeader(
                                 title = "Personal Expenses",
-                                subtitle = "Summary, Account & Monthly reports • Tap to open",
+                                subtitle = "Summary, Date & Account reports • Tap to open",
                                 emoji = "💳",
                                 gradientColors = listOf(Color(0xFFFCE7F3), Color(0xFFDBEAFE)),
                                 borderColors = listOf(Color(0xFFF9A8D4), Color(0xFF93C5FD)),

@@ -103,6 +103,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
@@ -2628,7 +2629,18 @@ private fun FullScreenSmartCalculatorDialog(
                     }
                 }
 
-                // Display Card
+                // Display Card (Multi-line, auto-sizing & vertically scrollable for long expressions)
+                val exprScrollState = rememberScrollState()
+                LaunchedEffect(mathInput) {
+                    exprScrollState.animateScrollTo(exprScrollState.maxValue)
+                }
+                val exprFontSize = when {
+                    mathInput.length <= 16 -> 30.sp
+                    mathInput.length <= 32 -> 24.sp
+                    mathInput.length <= 55 -> 20.sp
+                    else -> 17.sp
+                }
+
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -2638,22 +2650,25 @@ private fun FullScreenSmartCalculatorDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
                         horizontalAlignment = Alignment.End
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            contentAlignment = Alignment.CenterEnd
+                                .heightIn(min = 96.dp, max = 180.dp)
+                                .verticalScroll(exprScrollState),
+                            contentAlignment = Alignment.BottomEnd
                         ) {
                             Text(
                                 text = mathInput.ifBlank { "0" },
-                                fontSize = 30.sp,
+                                fontSize = exprFontSize,
+                                lineHeight = exprFontSize * 1.25f,
                                 fontWeight = FontWeight.Medium,
                                 color = if (mathInput.isBlank()) Color.LightGray else Color(0xFF263238),
                                 textAlign = TextAlign.End,
-                                maxLines = 1
+                                softWrap = true,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
@@ -2662,6 +2677,18 @@ private fun FullScreenSmartCalculatorDialog(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         val isIncomplete = isIncompleteMathExpression(mathInput)
+                        val resultText = when {
+                            evalResult != null -> "= ${database.formatCurrency(evalResult)}"
+                            isIncomplete -> "..."
+                            mathInput.isNotBlank() -> "Invalid expression"
+                            else -> "= 0"
+                        }
+                        val resultFontSize = when {
+                            resultText.length <= 13 -> 34.sp
+                            resultText.length <= 18 -> 27.sp
+                            else -> 22.sp
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2685,14 +2712,11 @@ private fun FullScreenSmartCalculatorDialog(
                                 Spacer(modifier = Modifier.width(1.dp))
                             }
 
+                            Spacer(modifier = Modifier.width(8.dp))
+
                             Text(
-                                text = when {
-                                    evalResult != null -> "= ${database.formatCurrency(evalResult)}"
-                                    isIncomplete -> "..."
-                                    mathInput.isNotBlank() -> "Invalid expression"
-                                    else -> "= 0"
-                                },
-                                fontSize = 34.sp,
+                                text = resultText,
+                                fontSize = resultFontSize,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = when {
                                     evalResult != null -> Color(0xFF2E7D32)
@@ -2701,7 +2725,11 @@ private fun FullScreenSmartCalculatorDialog(
                                     else -> Color(0xFF90A4AE)
                                 },
                                 textAlign = TextAlign.End,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState())
                             )
                         }
                     }
