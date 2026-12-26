@@ -38,6 +38,10 @@ import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,11 +58,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kushal.mealapp.BannerAdView
 import com.vanpra.composematerialdialogs.rememberMaterialDialogState
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 private const val ALL_OPTION = "All"
 
@@ -263,6 +270,16 @@ fun getTransactionDelta(meal: Meal1): Double {
         filteredMeals.sumOf { getTransactionDelta(it) }
     }
 
+    val totalBalance = remember(filteredMeals, runningBalancesMap) {
+        filteredMeals
+            .groupBy { it.name }
+            .values
+            .sumOf { accountMeals ->
+                val lastMeal = accountMeals.lastOrNull()
+                if (lastMeal != null) runningBalancesMap[lastMeal.id] ?: 0.0 else 0.0
+            }
+    }
+
     val accountsInFilteredMeals = remember(filteredMeals) {
         filteredMeals.map { it.name }.toSet()
     }
@@ -287,6 +304,18 @@ fun getTransactionDelta(meal: Meal1): Double {
     }
 
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val showFullDescription: (String) -> Unit = { fullText ->
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = fullText,
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
 
     Scaffold(
         modifier = if (isEmbedded) {
@@ -297,6 +326,22 @@ fun getTransactionDelta(meal: Meal1): Double {
                 .systemBarsPadding()
         },
         containerColor = if (isEmbedded) Color.Transparent else androidx.compose.material3.MaterialTheme.colorScheme.background,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    containerColor = Color(0xFF1E293B),
+                    contentColor = Color.White
+                ) {
+                    Text(
+                        text = data.visuals.message,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        },
         bottomBar = {
             if (!isEmbedded) {
                 Column(
@@ -447,31 +492,70 @@ fun getTransactionDelta(meal: Meal1): Double {
                     .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp))
             ) {
                 // Table Header
+                // Table Header (3 Columns: Description | Amount | Balance)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFFE0F7FA))
-                        .padding(vertical = 10.dp, horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(vertical = 8.dp, horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1.2f)) {
+                    Column(modifier = Modifier.weight(1.3f)) {
                         Text(
                             text = when (groupingMode) {
                                 "ITEM" -> "Category / Item"
                                 "NAME" -> "Account / Member"
-                                else -> "Category / Item & Nature"
+                                else -> "Category / Item"
                             },
-                            fontSize = 14.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Black
+                            color = Color.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text("Account & Nature Info", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
+                        Text(
+                            "Account & Nature",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.DarkGray,
+                            maxLines = 1
+                        )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text("Amount (₹)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-                        Text("Date & Running Bal", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column(modifier = Modifier.weight(0.85f), horizontalAlignment = Alignment.End) {
+                        Text(
+                            "Amount (₹)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            "Date",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.DarkGray,
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(0.9f), horizontalAlignment = Alignment.End) {
+                        Text(
+                            "Balance (₹)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            "Running",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.DarkGray,
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -552,7 +636,11 @@ fun getTransactionDelta(meal: Meal1): Double {
                                     }
                                     itemsIndexed(mealsInGroup) { idx, meal ->
                                         val runningBal = runningBalancesMap[meal.id] ?: 0.0
-                                        ListwiseRow(meal = meal, runningBalance = runningBal)
+                                        ListwiseRow(
+                                            meal = meal,
+                                            runningBalance = runningBal,
+                                            onShowFullDescription = showFullDescription
+                                        )
                                         Divider(color = Color.LightGray.copy(alpha = 0.5f), thickness = 0.5.dp)
                                     }
                                 }
@@ -601,7 +689,11 @@ fun getTransactionDelta(meal: Meal1): Double {
                                     }
                                     itemsIndexed(mealsInGroup) { idx, meal ->
                                         val runningBal = runningBalancesMap[meal.id] ?: 0.0
-                                        ListwiseRow(meal = meal, runningBalance = runningBal)
+                                        ListwiseRow(
+                                            meal = meal,
+                                            runningBalance = runningBal,
+                                            onShowFullDescription = showFullDescription
+                                        )
                                         Divider(color = Color.LightGray.copy(alpha = 0.5f), thickness = 0.5.dp)
                                     }
                                 }
@@ -665,7 +757,11 @@ fun getTransactionDelta(meal: Meal1): Double {
                                         }
                                         itemsIndexed(mealsInGroup) { idx, meal ->
                                             val runningBal = runningBalancesMap[meal.id] ?: 0.0
-                                            ListwiseRow(meal = meal, runningBalance = runningBal)
+                                            ListwiseRow(
+                                                meal = meal,
+                                                runningBalance = runningBal,
+                                                onShowFullDescription = showFullDescription
+                                            )
                                             Divider(color = Color.LightGray.copy(alpha = 0.5f), thickness = 0.5.dp)
                                         }
                                     }
@@ -675,7 +771,67 @@ fun getTransactionDelta(meal: Meal1): Double {
                     }
                 }
 
-                // Add Exp Button Shifted Right Above Total Amount Row
+                // Table Total Footer Row (above Add Exp, aligned with Amount & Balance columns)
+                if (filteredMeals.isNotEmpty()) {
+                    Divider(color = Color.DarkGray, thickness = 1.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFE0F2F1))
+                            .padding(vertical = 8.dp, horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1.3f)) {
+                            Text(
+                                text = "Total Report Amount",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF004D40),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${filteredMeals.size} ${if (filteredMeals.size == 1) "entry" else "entries"}",
+                                fontSize = 10.sp,
+                                color = Color(0xFF00695C),
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Column(
+                            modifier = Modifier.weight(0.85f),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = "₹${formatCurrency(totalAmount)}",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (totalAmount >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column(
+                            modifier = Modifier.weight(0.9f),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = "₹${formatCurrency(totalBalance)}",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (totalBalance >= 0.0) Color(0xFF1565C0) else Color(0xFFC62828),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Divider(color = Color.LightGray, thickness = 0.7.dp)
+                }
+
+                // Add Exp Button Row (below Total Report Amount)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -705,32 +861,6 @@ fun getTransactionDelta(meal: Meal1): Double {
                         Icon(Icons.Default.Add, contentDescription = "Add Exp", tint = Color.White, modifier = Modifier.height(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Add Exp", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                // Table Total Footer Row
-                if (filteredMeals.isNotEmpty()) {
-                    Divider(color = Color.DarkGray, thickness = 1.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFFE0F2F1))
-                            .padding(vertical = 12.dp, horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Total Report Amount:",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF004D40)
-                        )
-                        Text(
-                            text = "₹${formatCurrency(totalAmount)}",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (totalAmount >= 0.0) Color(0xFF2E7D32) else Color(0xFFC62828)
-                        )
                     }
                 }
             }
@@ -763,7 +893,11 @@ private fun GroupHeaderRow(title: String, totalText: String) {
 }
 
 @Composable
-private fun ListwiseRow(meal: Meal1, runningBalance: Double) {
+private fun ListwiseRow(
+    meal: Meal1,
+    runningBalance: Double,
+    onShowFullDescription: (String) -> Unit
+) {
     val formattedDate = formatDate(meal.date)
 
     val isReceipt = meal.item.startsWith("Receipt", ignoreCase = true) || meal.item.equals("Deposit", ignoreCase = true)
@@ -779,48 +913,112 @@ private fun ListwiseRow(meal: Meal1, runningBalance: Double) {
 
     val displayAmount = formatCurrency(kotlin.math.abs(meal.price))
 
-    Row(
+    var isItemTruncated by remember(meal.id, meal.item) { mutableStateOf(false) }
+    var isAccountTruncated by remember(meal.id, meal.name) { mutableStateOf(false) }
+    val isAnyTruncated = isItemTruncated || isAccountTruncated
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp, horizontal = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .clickable(enabled = isAnyTruncated) {
+                val fullText = buildString {
+                    append(meal.item)
+                    if (meal.expenditure.isNotBlank()) {
+                        append(" — ")
+                        append(meal.expenditure)
+                    }
+                    if (isAccountTruncated) {
+                        append(" (${meal.name})")
+                    }
+                }
+                onShowFullDescription(fullText)
+            }
+            .padding(vertical = 8.dp, horizontal = 10.dp)
     ) {
-        Column(modifier = Modifier.weight(1.2f)) {
-            Text(meal.item, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1565C0))
-            if (meal.expenditure.isNotBlank()) {
-                Text(meal.expenditure, fontSize = 12.sp, color = Color.DarkGray)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Column 1: Item, Account, Nature
+            Column(modifier = Modifier.weight(1.3f)) {
+                Text(
+                    text = meal.item,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1565C0),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { isItemTruncated = it.hasVisualOverflow }
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "👤 ${meal.name}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF6A1B9A),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { isAccountTruncated = it.hasVisualOverflow }
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = natureLabel,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = natureColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("👤 ${meal.name}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6A1B9A))
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Column 2: Amount & Date
+            Column(modifier = Modifier.weight(0.85f), horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "$prefix₹$displayAmount",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = natureColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = formattedDate,
+                    fontSize = 10.sp,
+                    color = Color.Gray,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = natureLabel,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = natureColor
-            )
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            // Column 3: Running Balance
+            Column(modifier = Modifier.weight(0.9f), horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "₹${formatCurrency(runningBalance)}",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (runningBalance >= 0) Color(0xFF1565C0) else Color(0xFFC62828),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+        // Full-width description spanning all columns so the complete text is visible
+        if (meal.expenditure.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "$prefix₹$displayAmount",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = natureColor
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(formattedDate, fontSize = 11.sp, color = Color.Gray)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Bal: ₹${formatCurrency(runningBalance)}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (runningBalance >= 0) Color(0xFF1565C0) else Color(0xFFC62828)
+                text = meal.expenditure,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                color = Color(0xFF334155),
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
