@@ -60,34 +60,6 @@
 
         <!-- Other activities -->
         <activity
-            android:name="com.kushal.mealapp.MainActivity"
-            android:exported="false" />
-
-
-        <activity
-            android:name="com.kushal.mealapp.NameActivityAPI"
-            android:exported="false" />
-
-        <activity
-            android:name="com.kushal.mealapp.Details"
-            android:exported="false" />
-
-
-
-        <activity
-            android:name="com.kushal.mealapp.DashboardActivity"
-            android:exported="false" />
-
-        <activity
-            android:name="users.UserDetailsActivity"
-            android:exported="false" />
-
-        <activity
-            android:name="com.kushal.mealapp.TotalSummary"
-            android:exported="false" />
-
-
-        <activity
             android:name=".GoogleSignInActivity"
             android:exported="false" />
 
@@ -96,15 +68,7 @@
             android:exported="false" />
 
         <activity
-            android:name=".ChatActivity"
-            android:exported="false" />
-
-
-        <activity
             android:name="database.MealActivity"
-            android:exported="false" />
-        <activity
-            android:name="com.kushal.mealapp.LoginComposeActivity"
             android:exported="false" />
         <activity
             android:name="com.kushal.mealapp.ProBillingActivity"

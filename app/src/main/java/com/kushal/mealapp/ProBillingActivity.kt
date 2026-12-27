@@ -84,10 +84,7 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
-import org.json.JSONObject
-import retrofit2.Call
-import retrofit2.Callback
-import retrofit2.Response
+import androidx.compose.ui.unit.dp
 
 class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
 
@@ -587,54 +584,11 @@ fun ProBillingScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val sharedPrefs = remember { context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE) }
-
     var selectedPlan by remember { mutableStateOf(BillingPlan.YEARLY) }
     var isSubmittingTransaction by remember { mutableStateOf(false) }
 
     fun submitPendingTransaction(onDone: () -> Unit) {
-        if (pendingDetails == null) {
-            onDone()
-            return
-        }
-
-        val token = sharedPrefs.getString("sessionId", null) ?: sharedPrefs.getString("sessionId1", null)
-        if (token.isNullOrEmpty()) {
-            Toast.makeText(context, "Session token not found. Please log in.", Toast.LENGTH_SHORT).show()
-            onDone()
-            return
-        }
-
-        isSubmittingTransaction = true
-        val apiService = RetrofitInstance.api
-
-        apiService.submitForm(
-            name = pendingDetails.name,
-            item = pendingDetails.item,
-            meal = pendingDetails.meal,
-            expenditure = pendingDetails.expenditure,
-            price = pendingDetails.price,
-            date = pendingDetails.date,
-            depositTo = pendingDetails.depositTo,
-            token = token
-        ).enqueue(object : Callback<JSONObject> {
-            override fun onResponse(call: Call<JSONObject>, response: Response<JSONObject>) {
-                isSubmittingTransaction = false
-                if (response.isSuccessful) {
-                    Toast.makeText(context, "Transaction submitted successfully! ✅", Toast.LENGTH_LONG).show()
-                    onDone()
-                } else {
-                    Toast.makeText(context, "Error submitting transaction: ${response.message()}", Toast.LENGTH_LONG).show()
-                    onDone()
-                }
-            }
-
-            override fun onFailure(call: Call<JSONObject>, t: Throwable) {
-                isSubmittingTransaction = false
-                Toast.makeText(context, "Submission Network Error: ${t.message}", Toast.LENGTH_LONG).show()
-                onDone()
-            }
-        })
+        onDone()
     }
 
     Scaffold(
