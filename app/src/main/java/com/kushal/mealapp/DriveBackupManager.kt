@@ -169,9 +169,16 @@ object DriveBackupManager {
 
     private fun uploadDatabaseToDriveInternal(account: GoogleSignInAccount, context: Context) {
         try {
-            val dbFile = context.getDatabasePath("app_database")
+            val activeEmail = MyApp.getActiveEmail(context)
+            val accountEmail = MyApp.normalizeEmail(account.email)
+            if (accountEmail == null || (activeEmail != null && accountEmail != activeEmail)) {
+                Log.w(TAG, "Upload skipped: account email does not match active signed-in email")
+                return
+            }
+
+            val dbFile = MyApp.getDatabaseFileForEmail(context, accountEmail)
             if (!dbFile.exists() || dbFile.length() < MIN_VALID_DB_SIZE) {
-                Log.e(TAG, "Invalid local DB, upload skipped")
+                Log.e(TAG, "Invalid local DB for active account, upload skipped")
                 return
             }
 
@@ -187,7 +194,9 @@ object DriveBackupManager {
             }
 
             val content = ByteArrayContent(MIME_TYPE, dbFile.readBytes())
-            driveService.files().create(metadata, content).setFields("id,modifiedTime").execute()
+            val uploaded = driveService.files().create(metadata, content).setFields("id,modifiedTime").execute()
+            val syncedMs = uploaded.modifiedTime?.value ?: System.currentTimeMillis()
+            MyApp.setLastSyncTimeMs(context, syncedMs, accountEmail)
             Log.d(TAG, "Database uploaded successfully (${dbFile.length()} bytes)")
         } catch (e: UserRecoverableAuthIOException) {
             throw e
@@ -209,17 +218,22 @@ object DriveBackupManager {
         }
     }
 
-    private fun replaceLocalDatabaseFromTemp(context: Context, tempFile: File): Boolean {
+    private fun replaceLocalDatabaseFromTemp(
+        context: Context,
+        tempFile: File,
+        targetEmail: String? = MyApp.getActiveEmail(context)
+    ): Boolean {
         if (!isValidSqliteFile(tempFile)) {
             tempFile.delete()
             return false
         }
-        val dbFile = context.getDatabasePath("app_database")
+        val dbFile = MyApp.getDatabaseFileForEmail(context, targetEmail)
         MyApp.clearDatabaseInstance()
         listOf(
             dbFile,
-            File(dbFile.parent, "app_database-shm"),
-            File(dbFile.parent, "app_database-wal")
+            File(dbFile.parent, "${dbFile.name}-shm"),
+            File(dbFile.parent, "${dbFile.name}-wal"),
+            File(dbFile.parent, "${dbFile.name}-journal")
         ).forEach { if (it.exists()) it.delete() }
 
         tempFile.copyTo(dbFile, overwrite = true)
@@ -227,12 +241,12 @@ object DriveBackupManager {
         return true
     }
 
-    /** 📤 Offline Export: Export local Room database to a user-selected mobile file URI */
+    /** 📤 Offline Export: Export active account's local Room database to a user-selected mobile file URI */
     suspend fun exportDatabaseToUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
-            // Ensure DB file is initialized before copying
+            // Ensure active DB file is initialized before copying
             MyApp.getDatabase(context).openHelper.readableDatabase
-            val dbFile = context.getDatabasePath("app_database")
+            val dbFile = MyApp.getActiveDatabaseFile(context)
             if (!dbFile.exists() || dbFile.length() < MIN_VALID_DB_SIZE) {
                 Log.e(TAG, "Local database missing or invalid for export")
                 return@withContext false
@@ -282,9 +296,10 @@ object DriveBackupManager {
             val tempFile = File(context.cacheDir, "temp_restore.db")
             driveService.files().get(fileId).executeMediaAndDownloadTo(FileOutputStream(tempFile))
 
-            val replaced = replaceLocalDatabaseFromTemp(context, tempFile)
+            val replaced = replaceLocalDatabaseFromTemp(context, tempFile, targetEmail = account.email)
             if (replaced) {
-                Log.d(TAG, "Database restored successfully")
+                MyApp.setLastSyncTimeMs(context, System.currentTimeMillis(), account.email)
+                Log.d(TAG, "Database restored successfully for account")
             }
             return@withContext replaced
         } catch (e: UserRecoverableAuthIOException) {
@@ -305,9 +320,15 @@ object DriveBackupManager {
         data class PermissionRequired(val intent: Intent) : AutoRestoreResult()
     }
 
-    /** Returns true only if every user-data table in the local Room database has 0 rows. */
-    suspend fun isLocalDatabaseEmpty(context: Context): Boolean = withContext(Dispatchers.IO) {
+    /** Returns true only if every user-data table in the specified account's local Room database has 0 rows. */
+    suspend fun isLocalDatabaseEmpty(
+        context: Context,
+        email: String? = MyApp.getActiveEmail(context)
+    ): Boolean = withContext(Dispatchers.IO) {
         try {
+            val dbFile = MyApp.getDatabaseFileForEmail(context, email)
+            if (!dbFile.exists() || dbFile.length() < MIN_VALID_DB_SIZE) return@withContext true
+
             val db = MyApp.getDatabase(context).openHelper.readableDatabase
             val tables = listOf(
                 "member",
@@ -334,15 +355,17 @@ object DriveBackupManager {
     }
 
     /**
-     * Automatically checks Google Drive on sign-in and restores the user's backup ONLY when
-     * the local database is empty (e.g., after sign-out or fresh install / reinstall).
+     * Automatically checks Google Drive on sign-in and restores the user's backup ONLY into
+     * that matching email's tagged local database (and only when that account's local DB is empty).
      */
     suspend fun autoRestoreOnSignIn(
         account: GoogleSignInAccount,
         context: Context
     ): AutoRestoreResult = withContext(Dispatchers.IO) {
+        val accountEmail = MyApp.normalizeEmail(account.email)
+            ?: return@withContext AutoRestoreResult.OfflineOrError
         if (!isNetworkAvailable(context)) return@withContext AutoRestoreResult.OfflineOrError
-        if (!isLocalDatabaseEmpty(context)) return@withContext AutoRestoreResult.SkippedLocalDataExists
+        if (!isLocalDatabaseEmpty(context, accountEmail)) return@withContext AutoRestoreResult.SkippedLocalDataExists
 
         _isSyncing.value = true
         try {
@@ -358,13 +381,10 @@ object DriveBackupManager {
             val tempFile = File(context.cacheDir, "temp_auto_restore.db")
             driveService.files().get(fileId).executeMediaAndDownloadTo(FileOutputStream(tempFile))
 
-            val replaced = replaceLocalDatabaseFromTemp(context, tempFile)
+            val replaced = replaceLocalDatabaseFromTemp(context, tempFile, targetEmail = accountEmail)
             if (replaced) {
                 val syncedMs = file.modifiedTime?.value ?: System.currentTimeMillis()
-                context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE).edit()
-                    .putLong("last_synced_time", syncedMs)
-                    .putLong("last_drive_sync_time", syncedMs)
-                    .apply()
+                MyApp.setLastSyncTimeMs(context, syncedMs, accountEmail)
                 Log.d(TAG, "Auto-restored Drive backup on sign-in successfully")
                 AutoRestoreResult.Restored
             } else {

@@ -62,12 +62,16 @@ class GoogleSignInActivity : ComponentActivity() {
             resultMessage: String?,
             onDone: (Boolean, String?) -> Unit
         ) {
+            val emailToDelete = firebaseAuth.currentUser?.email
+                ?: userState?.email
+                ?: GoogleSignIn.getLastSignedInAccount(context)?.email
             scope.launch {
                 GoogleUserProfileStore.clearLocalPro(context)
-                MyApp.wipeAllLocalUserData(context)
+                MyApp.deleteDatabaseForEmail(context, emailToDelete)
                 googleSignInClient.revokeAccess().addOnCompleteListener {
                     firebaseAuth.signOut()
                     userState = null
+                    MyApp.clearDatabaseInstance()
                     onDone(true, resultMessage)
                 }
             }
@@ -209,6 +213,7 @@ class GoogleSignInActivity : ComponentActivity() {
                         firebaseAuthWithGoogle(idToken, firebaseAuth) {
                             val syncedAccount = GoogleSignIn.getLastSignedInAccount(context) ?: account
                             userState = syncedAccount
+                            MyApp.clearDatabaseInstance()
                             GoogleUserProfileStore.saveBasicProfile(context, syncedAccount)
                             Log.d("SignIn", "Firebase sign-in completed")
                             scope.launch {
@@ -216,7 +221,7 @@ class GoogleSignInActivity : ComponentActivity() {
                                     is DriveBackupManager.AutoRestoreResult.Restored -> {
                                         Toast.makeText(
                                             context,
-                                            "Logged in & backup restored from Google Drive ✅",
+                                            "Logged in & backup restored for ${syncedAccount.email ?: ""} ✅",
                                             Toast.LENGTH_LONG
                                         ).show()
                                         val intent = Intent(context, HomeActivity::class.java).apply {
@@ -235,9 +240,14 @@ class GoogleSignInActivity : ComponentActivity() {
                                     else -> {
                                         Toast.makeText(
                                             context,
-                                            "Logged in as ${syncedAccount.displayName} ✅",
+                                            "Logged in as ${syncedAccount.displayName ?: syncedAccount.email ?: ""} ✅",
                                             Toast.LENGTH_SHORT
                                         ).show()
+                                        // Restart cleanly so all screens load this email's tagged local database
+                                        val intent = Intent(context, HomeActivity::class.java).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        }
+                                        context.startActivity(intent)
                                     }
                                 }
                             }
@@ -263,22 +273,21 @@ class GoogleSignInActivity : ComponentActivity() {
                         launcher.launch(signInIntent)
                     },
                     signOut = {
-                        scope.launch {
-                            GoogleUserProfileStore.clearLocalPro(context)
-                            MyApp.wipeAllLocalUserData(context)
-                            firebaseAuth.signOut()
-                            googleSignInClient.signOut().addOnCompleteListener {
-                                userState = null
-                                Toast.makeText(
-                                    context,
-                                    "Signed out & local data cleared",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                val intent = Intent(context, HomeActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                }
-                                context.startActivity(intent)
+                        // Keep this email's tagged local DB safely on disk; switch active DB back to guest
+                        GoogleUserProfileStore.clearLocalPro(context)
+                        firebaseAuth.signOut()
+                        googleSignInClient.signOut().addOnCompleteListener {
+                            MyApp.clearDatabaseInstance()
+                            userState = null
+                            Toast.makeText(
+                                context,
+                                "Signed out. Your data stays saved for this email.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            val intent = Intent(context, HomeActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                             }
+                            context.startActivity(intent)
                         }
                     },
                     deleteAccount = { deleteDriveBackup, onDone ->

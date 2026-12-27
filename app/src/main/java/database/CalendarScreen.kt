@@ -394,7 +394,7 @@ fun CalendarScreen(
                             ) {
                                 MonthMiniStat("Notes", monthStats.first.toString(), Color(0xFFC4B5FD))
                                 MonthMiniStat("Expense", "₹${formatCurrency(monthStats.second)}", Color(0xFFFDBA74))
-                                MonthMiniStat("Income", "₹${formatCurrency(monthStats.third)}", Color(0xFF86EFAC))
+                                MonthMiniStat("Receipt/In", "₹${formatCurrency(monthStats.third)}", Color(0xFF86EFAC))
                             }
                         }
 

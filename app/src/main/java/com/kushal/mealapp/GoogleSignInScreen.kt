@@ -92,7 +92,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.edit
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
@@ -103,6 +102,7 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException
 import com.google.firebase.auth.FirebaseAuth
+import database.MyApp
 import database.findHostActivity
 import database.rewardedAdUnitId
 import kotlinx.coroutines.launch
@@ -137,7 +137,6 @@ fun GoogleSignInScreenContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
 
     var restoring by remember { mutableStateOf(false) }
     var isBackingUp by remember { mutableStateOf(false) }
@@ -168,10 +167,7 @@ fun GoogleSignInScreenContent(
     var expenseMonthsCount by remember { mutableIntStateOf(0) }
     var requiresProForBackup by remember { mutableStateOf(false) }
     var lastSyncTimeMs by remember {
-        mutableLongStateOf(
-            prefs.getLong("last_drive_sync_time", 0L).takeIf { it > 0L }
-                ?: prefs.getLong("last_synced_time", 0L)
-        )
+        mutableLongStateOf(MyApp.getLastSyncTimeMs(context))
     }
 
     val exportDbLauncher = rememberLauncherForActivityResult(
@@ -219,8 +215,7 @@ fun GoogleSignInScreenContent(
         val months = DriveBackupManager.getExpenseMonthsCount(context)
         expenseMonthsCount = months
         requiresProForBackup = !isProUser && !hasUnlimitedBackup && months >= 3
-        lastSyncTimeMs = prefs.getLong("last_drive_sync_time", 0L).takeIf { it > 0L }
-            ?: prefs.getLong("last_synced_time", 0L)
+        lastSyncTimeMs = MyApp.getLastSyncTimeMs(context, userEmail)
 
         // Refresh cloud flags so promo backup granted in Firestore activates immediately
         GoogleUserProfileStore.fetchProStatusFromCloud(context) { cloudPro ->
@@ -253,12 +248,10 @@ fun GoogleSignInScreenContent(
             isBackingUp = true
             try {
                 DriveBackupManager.uploadDatabaseToDrive(accountToUse, context)
-                val current = System.currentTimeMillis()
+                val current = MyApp.getLastSyncTimeMs(context, accountToUse.email)
+                    .takeIf { it > 0L } ?: System.currentTimeMillis()
                 lastSyncTimeMs = current
-                prefs.edit {
-                    putLong("last_synced_time", current)
-                    putLong("last_drive_sync_time", current)
-                }
+                MyApp.setLastSyncTimeMs(context, current, accountToUse.email)
                 val info = DriveBackupManager.getDriveBackupInfo(accountToUse, context)
                 driveBackupInfo = info
                 driveStatusMessage = if (info != null) "Backup found" else "Backup uploaded"
@@ -1160,7 +1153,7 @@ fun GoogleSignInScreenContent(
             onDismissRequest = { showSignOutConfirmDialog = false },
             title = {
                 Text(
-                    "Sign Out & Clear Local Data?",
+                    "Sign Out?",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = Color(0xFF0F172A)
@@ -1168,7 +1161,7 @@ fun GoogleSignInScreenContent(
             },
             text = {
                 Text(
-                    "Signing out will permanently wipe all local records, notes, and settings on this device. Please back up to Google Drive or export a .db file first if you want to keep them.",
+                    "Are you sure sign out ${userEmail ?: "this Gmail account"}?",
                     fontSize = 12.5.sp,
                     color = Color(0xFF475569)
                 )
@@ -1177,20 +1170,15 @@ fun GoogleSignInScreenContent(
                 Button(
                     onClick = {
                         showSignOutConfirmDialog = false
-                        lastSyncTimeMs = 0L
-                        prefs.edit {
-                            putLong("last_synced_time", 0L)
-                            putLong("last_drive_sync_time", 0L)
-                        }
                         signOut()
                     },
                     modifier = Modifier.height(36.dp),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8))
                 ) {
                     Text(
-                        "Sign Out & Wipe",
+                        "Sign Out",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -1309,7 +1297,7 @@ fun GoogleSignInScreenContent(
                         )
                     }
                     Text(
-                        "This permanently deletes your Firebase sign-in account and revokes Google access for this app. Tip: export an offline .db backup first if needed.",
+                        "This permanently deletes your account and revokes Google access for this app. Tip: export an offline .db backup first if needed.",
                         fontSize = 12.5.sp,
                         color = Color(0xFF475569)
                     )

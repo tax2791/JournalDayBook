@@ -238,26 +238,25 @@ class HomeActivity : ComponentActivity() {
                     remainingTrialDays = remainingTrialDays,
                     onSignInClick = { navigateTo(GoogleSignInActivity::class.java) },
                     onSignOutClick = {
-                        lifecycleScope.launch {
-                            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                .requestEmail()
-                                .requestIdToken(getString(R.string.default_web_client_id))
-                                .build()
-                            GoogleUserProfileStore.clearLocalPro(this@HomeActivity)
-                            MyApp.wipeAllLocalUserData(this@HomeActivity)
-                            FirebaseAuth.getInstance().signOut()
-                            GoogleSignIn.getClient(this@HomeActivity, gso).signOut().addOnCompleteListener {
-                                refreshAccessState()
-                                Toast.makeText(
-                                    this@HomeActivity,
-                                    "Signed out & local data cleared",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                val intent = Intent(this@HomeActivity, HomeActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                }
-                                startActivity(intent)
+                        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                            .requestEmail()
+                            .requestIdToken(getString(R.string.default_web_client_id))
+                            .build()
+                        // Keep this email's tagged local DB safely on disk; switch active DB back to guest
+                        GoogleUserProfileStore.clearLocalPro(this@HomeActivity)
+                        FirebaseAuth.getInstance().signOut()
+                        GoogleSignIn.getClient(this@HomeActivity, gso).signOut().addOnCompleteListener {
+                            MyApp.clearDatabaseInstance()
+                            refreshAccessState()
+                            Toast.makeText(
+                                this@HomeActivity,
+                                "Signed out. Your data stays saved for this email.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            val intent = Intent(this@HomeActivity, HomeActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                             }
+                            startActivity(intent)
                         }
                     },
                     onTriggerUpdate = { triggerAppUpdate() },
@@ -597,7 +596,18 @@ fun HomeScreen(
     }
 
     val sessionPrefs = remember(context) { context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE) }
-    val isProUser = sessionPrefs.getBoolean("isProVersion", false)
+    var isProUser by remember(sessionPrefs) {
+        mutableStateOf(sessionPrefs.getBoolean("isProVersion", false))
+    }
+    DisposableEffect(sessionPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "isProVersion") {
+                isProUser = prefs.getBoolean("isProVersion", false)
+            }
+        }
+        sessionPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { sessionPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val mealPrefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
     var showSudokuOnHome by remember {
         mutableStateOf(mealPrefs.getBoolean("show_dashboard_sudoku", false))
@@ -811,27 +821,6 @@ fun HomeScreen(
                     onClick = {
                         scope.launch { drawerState.close() }
                         onNavigate(GoogleSignInActivity::class.java)
-                    },
-                    colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-
-                NavigationDrawerItem(
-                    label = { Text("My Expenses", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
-                    icon = {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0xFFFFF3E0), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Receipt, contentDescription = null, tint = Color(0xFFF57C00))
-                        }
-                    },
-                    selected = false,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onNavigate(MealActivity::class.java)
                     },
                     colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
@@ -1575,14 +1564,14 @@ fun HomeScreen(
             onDismissRequest = { showSignOutConfirmDialog = false },
             title = {
                 Text(
-                    "Sign Out & Clear Local Data?",
+                    "Sign Out?",
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF0F172A)
                 )
             },
             text = {
                 Text(
-                    "Signing out will permanently wipe all local records, notes, and settings on this device. Please back up to Google Drive or export a .db file first if you want to keep them.",
+                    "Are you sure want to sign out?",
                     fontSize = 13.sp,
                     color = Color(0xFF475569)
                 )
@@ -1593,9 +1582,9 @@ fun HomeScreen(
                         showSignOutConfirmDialog = false
                         onSignOutClick()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8))
                 ) {
-                    Text("Sign Out & Wipe", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Sign Out", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

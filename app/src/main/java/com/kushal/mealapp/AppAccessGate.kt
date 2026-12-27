@@ -156,6 +156,7 @@ fun AppAccessGateScreen(
                         .addOnCompleteListener { authTask ->
                             if (authTask.isSuccessful) {
                                 val syncedAccount = GoogleSignIn.getLastSignedInAccount(context) ?: account
+                                database.MyApp.clearDatabaseInstance()
                                 GoogleUserProfileStore.saveBasicProfile(context, syncedAccount)
                                 scope.launch {
                                     val restoreResult = DriveBackupManager.autoRestoreOnSignIn(syncedAccount, context)
@@ -163,21 +164,21 @@ fun AppAccessGateScreen(
                                     if (restoreResult is DriveBackupManager.AutoRestoreResult.Restored) {
                                         Toast.makeText(
                                             context,
-                                            "Welcome back! Backup restored from Google Drive ✅",
+                                            "Welcome back! Backup restored for ${syncedAccount.email ?: ""} ✅",
                                             Toast.LENGTH_LONG
                                         ).show()
-                                        val intent = Intent(context, HomeActivity::class.java).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                        }
-                                        context.startActivity(intent)
                                     } else {
                                         Toast.makeText(
                                             context,
                                             "Welcome ${syncedAccount.displayName ?: syncedAccount.email ?: ""}!",
                                             Toast.LENGTH_SHORT
                                         ).show()
-                                        onSignedIn()
                                     }
+                                    // Restart cleanly so all screens open this email's tagged local DB
+                                    val intent = Intent(context, HomeActivity::class.java).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                    }
+                                    context.startActivity(intent)
                                 }
                             } else {
                                 isSigningIn = false

@@ -93,6 +93,7 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
     private val playConsoleProducts = mutableStateOf<Map<String, ProductDetails>>(emptyMap())
     private val isProUserState = mutableStateOf(false)
     private var verifiedPlayOwnerUid: String? = null
+    private val pendingLegacyPurchase = mutableStateOf<Pair<Purchase, String>?>(null)
     private var pendingTransaction: PendingTransaction? = null
 
     private fun currentFirebaseUid(): String? =
@@ -181,6 +182,39 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
                         finish()
                     }
                 )
+
+                // Confirmation dialog for older Play Store purchases created before UID binding was added
+                pendingLegacyPurchase.value?.let { (purchase, productType) ->
+                    val signedInEmail = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email ?: "this account"
+                    val productLabel = purchase.products.firstOrNull() ?: "PRO Subscription"
+                    val orderLabel = purchase.orderId ?: "N/A"
+                    AlertDialog(
+                        onDismissRequest = { pendingLegacyPurchase.value = null },
+                        title = {
+                            Text("Link Existing PRO Purchase?", fontWeight = FontWeight.Bold)
+                        },
+                        text = {
+                            Text(
+                                "Found an older Play Store purchase ($productLabel, Order: $orderLabel) that is not linked to a Gmail account yet.\n\nOnly link it if you purchased it for $signedInEmail."
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    pendingLegacyPurchase.value = null
+                                    handlePurchase(purchase, productType, isRestore = false)
+                                }
+                            ) {
+                                Text("Link to My Email")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingLegacyPurchase.value = null }) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -443,18 +477,23 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
         var cloudFound = false
         var playOwnedFound = false
         var playOtherAccountFound = false
+        var legacyUnlinkedCandidate: Pair<Purchase, String>? = null
         var playCheckDone = false
         var cloudCheckDone = false
 
         fun notifyIfNoneFound() {
             if (playCheckDone && cloudCheckDone && !cloudFound && !playOwnedFound && verifiedPlayOwnerUid != uid) {
                 runOnUiThread {
-                    val msg = if (playOtherAccountFound) {
-                        "This Play Store purchase belongs to a different Gmail account. Sign in with the purchasing email to use PRO."
+                    if (legacyUnlinkedCandidate != null) {
+                        pendingLegacyPurchase.value = legacyUnlinkedCandidate
                     } else {
-                        "No active PRO purchase found for your signed-in Gmail account."
+                        val msg = if (playOtherAccountFound) {
+                            "This Play Store purchase belongs to a different Gmail account. Sign in with the purchasing email to use PRO."
+                        } else {
+                            "No active PRO purchase found for your signed-in Gmail account."
+                        }
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     }
-                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -498,34 +537,39 @@ class ProBillingActivity : ComponentActivity(), PurchasesUpdatedListener {
                 }
             }
 
-            billingClient.queryPurchasesAsync(subParams) { res, purchases ->
-                if (res.responseCode == BillingClient.BillingResponseCode.OK) {
-                    purchases.forEach { purchase ->
-                        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-                            if (isPurchaseOwnedByCurrentUser(purchase, uid)) {
+            fun inspectPurchases(purchases: List<Purchase>, productType: String) {
+                purchases.forEach { purchase ->
+                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                        val ownerId = purchase.accountIdentifiers?.obfuscatedAccountId
+                        when {
+                            isPurchaseOwnedByCurrentUser(purchase, uid) -> {
                                 playOwnedFound = true
-                                handlePurchase(purchase, BillingClient.ProductType.SUBS, isRestore = true)
-                            } else {
+                                handlePurchase(purchase, productType, isRestore = true)
+                            }
+                            !ownerId.isNullOrBlank() -> {
                                 playOtherAccountFound = true
+                            }
+                            else -> {
+                                // Legacy purchase without obfuscatedAccountId (bought before UID binding)
+                                if (legacyUnlinkedCandidate == null) {
+                                    legacyUnlinkedCandidate = purchase to productType
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            billingClient.queryPurchasesAsync(subParams) { res, purchases ->
+                if (res.responseCode == BillingClient.BillingResponseCode.OK) {
+                    inspectPurchases(purchases, BillingClient.ProductType.SUBS)
                 }
                 finishPlayQuery()
             }
 
             billingClient.queryPurchasesAsync(inAppParams) { res, purchases ->
                 if (res.responseCode == BillingClient.BillingResponseCode.OK) {
-                    purchases.forEach { purchase ->
-                        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-                            if (isPurchaseOwnedByCurrentUser(purchase, uid)) {
-                                playOwnedFound = true
-                                handlePurchase(purchase, BillingClient.ProductType.INAPP, isRestore = true)
-                            } else {
-                                playOtherAccountFound = true
-                            }
-                        }
-                    }
+                    inspectPurchases(purchases, BillingClient.ProductType.INAPP)
                 }
                 finishPlayQuery()
             }
