@@ -35,18 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun CombinedReportsScreen(
-    viewModel: MealViewModel,
-    onNavigateToAddExp: () -> Unit = {}
-) {
-    SummaryTable(
-        viewModel = viewModel,
-        onNavigateToAddExp = onNavigateToAddExp,
-        isEmbedded = false
-    )
-}
-
-@Composable
 fun ExportMenuButton(
     onExportPdf: () -> Unit,
     onExportExcel: () -> Unit,

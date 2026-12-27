@@ -58,10 +58,6 @@ class MealActivity : ComponentActivity() {
                         )
                     }
 
-                    composable("summary_table") {
-                        MealTableScreen(viewModel = mealViewModel)
-                    }
-
                     composable("meal_form") {
                         ExpForm(
                             viewModel = mealViewModel,
