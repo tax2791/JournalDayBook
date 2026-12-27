@@ -3,6 +3,7 @@
 package com.kushal.mealapp
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -291,6 +292,90 @@ object DriveBackupManager {
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed", e)
             return@withContext false
+        } finally {
+            _isSyncing.value = false
+        }
+    }
+
+    sealed class AutoRestoreResult {
+        data object Restored : AutoRestoreResult()
+        data object NoBackupFound : AutoRestoreResult()
+        data object SkippedLocalDataExists : AutoRestoreResult()
+        data object OfflineOrError : AutoRestoreResult()
+        data class PermissionRequired(val intent: Intent) : AutoRestoreResult()
+    }
+
+    /** Returns true only if every user-data table in the local Room database has 0 rows. */
+    suspend fun isLocalDatabaseEmpty(context: Context): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val db = MyApp.getDatabase(context).openHelper.readableDatabase
+            val tables = listOf(
+                "member",
+                "meal1",
+                "group_transaction",
+                "loan_record",
+                "loan_repayment",
+                "smart_note",
+                "meal",
+                "deposit"
+            )
+            for (table in tables) {
+                db.query("SELECT COUNT(*) FROM `$table`").use { cursor ->
+                    if (cursor.moveToFirst() && cursor.getInt(0) > 0) {
+                        return@withContext false
+                    }
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking if local DB is empty", e)
+            false // Fail-safe: never overwrite local data if emptiness cannot be verified
+        }
+    }
+
+    /**
+     * Automatically checks Google Drive on sign-in and restores the user's backup ONLY when
+     * the local database is empty (e.g., after sign-out or fresh install / reinstall).
+     */
+    suspend fun autoRestoreOnSignIn(
+        account: GoogleSignInAccount,
+        context: Context
+    ): AutoRestoreResult = withContext(Dispatchers.IO) {
+        if (!isNetworkAvailable(context)) return@withContext AutoRestoreResult.OfflineOrError
+        if (!isLocalDatabaseEmpty(context)) return@withContext AutoRestoreResult.SkippedLocalDataExists
+
+        _isSyncing.value = true
+        try {
+            val driveService = getDriveService(account, context)
+            val result = driveService.files().list()
+                .setSpaces("appDataFolder")
+                .setQ("name='$BACKUP_FILE_NAME'")
+                .setFields("files(id,name,modifiedTime)")
+                .execute()
+            val file = result.files.firstOrNull() ?: return@withContext AutoRestoreResult.NoBackupFound
+            val fileId = file.id ?: return@withContext AutoRestoreResult.NoBackupFound
+
+            val tempFile = File(context.cacheDir, "temp_auto_restore.db")
+            driveService.files().get(fileId).executeMediaAndDownloadTo(FileOutputStream(tempFile))
+
+            val replaced = replaceLocalDatabaseFromTemp(context, tempFile)
+            if (replaced) {
+                val syncedMs = file.modifiedTime?.value ?: System.currentTimeMillis()
+                context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE).edit()
+                    .putLong("last_synced_time", syncedMs)
+                    .putLong("last_drive_sync_time", syncedMs)
+                    .apply()
+                Log.d(TAG, "Auto-restored Drive backup on sign-in successfully")
+                AutoRestoreResult.Restored
+            } else {
+                AutoRestoreResult.OfflineOrError
+            }
+        } catch (e: UserRecoverableAuthIOException) {
+            Log.w(TAG, "Drive permission needed for auto-restore on sign-in", e)
+            AutoRestoreResult.PermissionRequired(e.intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Auto-restore on sign-in failed", e)
+            AutoRestoreResult.OfflineOrError
         } finally {
             _isSyncing.value = false
         }

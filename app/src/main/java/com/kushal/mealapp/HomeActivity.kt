@@ -56,6 +56,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Business
@@ -70,9 +72,13 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -103,6 +109,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -125,11 +132,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.android.volley.Response
 import com.android.volley.toolbox.StringRequest
 import com.android.volley.toolbox.Volley
@@ -137,8 +146,15 @@ import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.firebase.auth.FirebaseAuth
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.AppUpdateType
@@ -147,7 +163,10 @@ import com.kushal.mealapp.ui.MealPieChart1
 import database.MealActivity
 import database.MealViewModel
 import database.MealViewModelFactory
+import database.MiniSudokuCard
 import database.MyApp
+import database.findHostActivity
+import database.rewardedAdUnitId
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
@@ -218,6 +237,29 @@ class HomeActivity : ComponentActivity() {
                     showTrialBanner = accessStatus == AppAccessStatus.TRIAL_ACTIVE,
                     remainingTrialDays = remainingTrialDays,
                     onSignInClick = { navigateTo(GoogleSignInActivity::class.java) },
+                    onSignOutClick = {
+                        lifecycleScope.launch {
+                            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                                .requestEmail()
+                                .requestIdToken(getString(R.string.default_web_client_id))
+                                .build()
+                            GoogleUserProfileStore.clearLocalPro(this@HomeActivity)
+                            MyApp.wipeAllLocalUserData(this@HomeActivity)
+                            FirebaseAuth.getInstance().signOut()
+                            GoogleSignIn.getClient(this@HomeActivity, gso).signOut().addOnCompleteListener {
+                                refreshAccessState()
+                                Toast.makeText(
+                                    this@HomeActivity,
+                                    "Signed out & local data cleared",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                val intent = Intent(this@HomeActivity, HomeActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                }
+                                startActivity(intent)
+                            }
+                        }
+                    },
                     onTriggerUpdate = { triggerAppUpdate() },
                     onNavigate = { destination -> navigateTo(destination) }
                 )
@@ -490,6 +532,45 @@ fun OfflineActionCard(
 }
 
 @Composable
+private fun HomeMiniStat(
+    label: String,
+    value: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.16f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = fg,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
     mealViewModel: MealViewModel,
     isUpdateAvailable: Boolean = false,
@@ -497,6 +578,7 @@ fun HomeScreen(
     showTrialBanner: Boolean = false,
     remainingTrialDays: Int = AppAccessManager.TRIAL_DURATION_DAYS,
     onSignInClick: () -> Unit = {},
+    onSignOutClick: () -> Unit = {},
     onTriggerUpdate: () -> Unit = {},
     onNavigate: (Class<*>) -> Unit
 ) {
@@ -504,6 +586,115 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     var showEMI by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val allMembers by mealViewModel.allMembers.collectAsState(initial = emptyList())
+    val allMealsHome by mealViewModel.allMeals1.observeAsState(emptyList())
+    val personalCount = remember(allMembers) { allMembers.count { it.type == "Personal Account" } }
+    val groupCount = remember(allMembers) { allMembers.count { it.type == "Group Member" } }
+    val personalEntriesCount = remember(allMealsHome, allMembers) {
+        val personalNames = allMembers.filter { it.type == "Personal Account" }.map { it.name }.toSet()
+        val groupOnlyNames = allMembers.filter { it.type == "Group Member" }.map { it.name }.toSet() - personalNames
+        allMealsHome.count { it.name !in groupOnlyNames }
+    }
+
+    val sessionPrefs = remember(context) { context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE) }
+    val isProUser = sessionPrefs.getBoolean("isProVersion", false)
+    val mealPrefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
+    var showSudokuOnHome by remember {
+        mutableStateOf(mealPrefs.getBoolean("show_dashboard_sudoku", false))
+    }
+
+    // Rewarded Ad gate when a free user enables Sudoku 9×9 from the side drawer
+    var showSudokuUnlockAdDialog by remember { mutableStateOf(false) }
+    var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var sudokuUnlockAd by remember { mutableStateOf<RewardedAd?>(null) }
+    var isLoadingUnlockAd by remember { mutableStateOf(false) }
+    var unlockAdError by remember { mutableStateOf<String?>(null) }
+
+    fun loadSudokuUnlockAd() {
+        if (isProUser || isLoadingUnlockAd || sudokuUnlockAd != null) return
+        isLoadingUnlockAd = true
+        unlockAdError = null
+        RewardedAd.load(
+            context.applicationContext,
+            rewardedAdUnitId(),
+            AdRequest.Builder().build(),
+            object : RewardedAdLoadCallback() {
+                override fun onAdLoaded(ad: RewardedAd) {
+                    isLoadingUnlockAd = false
+                    unlockAdError = null
+                    sudokuUnlockAd = ad
+                }
+
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    isLoadingUnlockAd = false
+                    sudokuUnlockAd = null
+                    unlockAdError = "Ad unavailable right now"
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(isProUser, showSudokuOnHome) {
+        if (!isProUser && !showSudokuOnHome) {
+            loadSudokuUnlockAd()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { sudokuUnlockAd = null }
+    }
+
+    fun enableSudokuDirectly() {
+        showSudokuOnHome = true
+        mealPrefs.edit { putBoolean("show_dashboard_sudoku", true) }
+        scope.launch { drawerState.close() }
+    }
+
+    fun onSudokuToggleRequested(enable: Boolean) {
+        if (!enable) {
+            showSudokuOnHome = false
+            mealPrefs.edit { putBoolean("show_dashboard_sudoku", false) }
+        } else if (isProUser) {
+            enableSudokuDirectly()
+        } else {
+            loadSudokuUnlockAd()
+            showSudokuUnlockAdDialog = true
+        }
+    }
+
+    fun showUnlockAdForSudoku() {
+        val activity = context.findHostActivity()
+        val ad = sudokuUnlockAd
+        if (activity == null) {
+            Toast.makeText(context, "Unable to show ad right now", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (ad == null) {
+            loadSudokuUnlockAd()
+            Toast.makeText(context, "Loading ad, please try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                sudokuUnlockAd = null
+                if (!showSudokuOnHome) loadSudokuUnlockAd()
+            }
+
+            override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                sudokuUnlockAd = null
+                Toast.makeText(context, "Could not display ad", Toast.LENGTH_SHORT).show()
+                loadSudokuUnlockAd()
+            }
+        }
+
+        showSudokuUnlockAdDialog = false
+        sudokuUnlockAd = null
+        ad.show(activity) {
+            enableSudokuDirectly()
+            Toast.makeText(context, "Sudoku 9×9 unlocked! Enjoy 🎉", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -625,39 +816,6 @@ fun HomeScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
 
-                if (isGoogleSignedIn) {
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                "Delete Google Account",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = Color(0xFFC62828)
-                            )
-                        },
-                        icon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(Color(0xFFFFEBEE), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFD32F2F))
-                            }
-                        },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            val intent = Intent(context, GoogleSignInActivity::class.java).apply {
-                                putExtra("open_delete_dialog", true)
-                            }
-                            context.startActivity(intent)
-                        },
-                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-
                 NavigationDrawerItem(
                     label = { Text("My Expenses", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
                     icon = {
@@ -748,6 +906,49 @@ fun HomeScreen(
                 )
 
                 NavigationDrawerItem(
+                    label = {
+                        Text(
+                            text = if (isGoogleSignedIn) "Sign Out" else "Sign In",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            color = if (isGoogleSignedIn) Color(0xFF1E293B) else Color(0xFF1D4ED8)
+                        )
+                    },
+                    icon = {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(
+                                    if (isGoogleSignedIn) Color(0xFFF1F5F9) else Color(0xFFDBEAFE),
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isGoogleSignedIn) {
+                                    Icons.AutoMirrored.Filled.Logout
+                                } else {
+                                    Icons.AutoMirrored.Filled.Login
+                                },
+                                contentDescription = null,
+                                tint = if (isGoogleSignedIn) Color(0xFF475569) else Color(0xFF1D4ED8)
+                            )
+                        }
+                    },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        if (isGoogleSignedIn) {
+                            showSignOutConfirmDialog = true
+                        } else {
+                            onSignInClick()
+                        }
+                    },
+                    colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+
+                NavigationDrawerItem(
                     label = { Text("Help & Suggestions", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
                     icon = {
                         Box(
@@ -767,6 +968,65 @@ fun HomeScreen(
                     colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = Color(0xFFE2E8F0)
+                )
+
+                // Toggle Switch: Show / Hide Sudoku 9×9 on Homepage
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                        .fillMaxWidth()
+                        .clickable { onSudokuToggleRequested(!showSudokuOnHome) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("🧩", fontSize = 18.sp)
+                            Column {
+                                Text(
+                                    text = "Sudoku 9×9",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Text(
+                                    text = if (!showSudokuOnHome && !isProUser) {
+                                        "Watch ad to enable"
+                                    } else {
+                                        "Show on homepage"
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFF64748B)
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = showSudokuOnHome,
+                            onCheckedChange = { enabled -> onSudokuToggleRequested(enabled) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Color(0xFF2563EB),
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = Color(0xFFCBD5E1)
+                            )
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.weight(1f))
             }
@@ -882,7 +1142,7 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Offline Workspace Section (Online mode removed)
+                // My Workspace Section
                 Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -911,32 +1171,86 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Offline Workspace",
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "My Workspace",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = if (isProUser) {
+                                                Color(0xFFFBBF24)
+                                            } else {
+                                                Color.White.copy(alpha = 0.22f)
+                                            }
+                                        ) {
+                                            Text(
+                                                text = when {
+                                                    isProUser -> "👑 PRO"
+                                                    showTrialBanner -> "Trial · ${remainingTrialDays}d"
+                                                    else -> "Free"
+                                                },
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isProUser) Color(0xFF451A03) else Color.White,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "Fast local ledger, loans, notes & calculators",
                                         fontSize = 11.5.sp,
-                                        color = Color.White.copy(alpha = 0.85f)
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color.White.copy(alpha = 0.2f),
-                                    modifier = Modifier.clickable { onNavigate(GoogleSignInActivity::class.java) }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = "☁️ Sync",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
+                                    if (!isProUser) {
+                                        Surface(
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = Color(0xFFFBBF24),
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clickable {
+                                                    context.startActivity(Intent(context, ProBillingActivity::class.java))
+                                                }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.WorkspacePremium,
+                                                    contentDescription = "Upgrade to PRO",
+                                                    tint = Color(0xFF451A03),
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = Color.White.copy(alpha = 0.2f),
+                                        modifier = Modifier.clickable { onNavigate(GoogleSignInActivity::class.java) }
+                                    ) {
+                                        Text(
+                                            text = "☁️ Sync",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -952,16 +1266,100 @@ fun HomeScreen(
                                 .padding(top = 2.dp, start = 4.dp)
                         )
 
+                        // Live Clickable Snapshot Card: Personal / Group / Entries
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White.copy(alpha = 0.92f),
+                            border = BorderStroke(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(Color(0xFFF9A8D4).copy(alpha = 0.65f), Color(0xFF93C5FD).copy(alpha = 0.65f))
+                                )
+                            ),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                HomeMiniStat(
+                                    label = "Personal",
+                                    value = "$personalCount",
+                                    bg = Color(0xFFE0F2FE),
+                                    fg = Color(0xFF0369A1),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val intent = Intent(context, MealActivity::class.java).apply {
+                                            putExtra("route", if (personalCount > 0) "entity" else "member_form")
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                )
+                                HomeMiniStat(
+                                    label = "Group",
+                                    value = "$groupCount",
+                                    bg = Color(0xFFFCE7F3),
+                                    fg = Color(0xFFBE185D),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val intent = Intent(context, MealActivity::class.java).apply {
+                                            putExtra("route", if (groupCount > 0) "entity_group" else "member_form_group")
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                )
+                                HomeMiniStat(
+                                    label = "Entries",
+                                    value = "$personalEntriesCount",
+                                    bg = Color(0xFFEDE9FE),
+                                    fg = Color(0xFF6D28D9),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val intent = Intent(context, MealActivity::class.java).apply {
+                                            putExtra("route", "combined_reports")
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                )
+                            }
+                        }
+
                         OfflineActionCard(
-                            title = "My Expenses Dashboard",
-                            subtitle = "Manage Offline Members & Expenditures",
-                            iconEmoji = "💸",
+                            title = "Personal Expenses",
+                            subtitle = "Summary, Date & Account reports • Tap to open",
+                            iconEmoji = "💳",
                             badgeColor = Color(0xFFDB2777),
                             bgColor = Color(0xFFFCE7F3),
                             gradientColors = listOf(Color(0xFFFCE7F3), Color(0xFFDBEAFE)),
                             borderColors = listOf(Color(0xFFF9A8D4), Color(0xFF93C5FD)),
                             titleColor = Color(0xFF1E3A8A),
-                            onClick = { onNavigate(MealActivity::class.java) }
+                            onClick = {
+                                val intent = Intent(context, MealActivity::class.java).apply {
+                                    putExtra("route", "combined_reports")
+                                }
+                                context.startActivity(intent)
+                            }
+                        )
+
+                        OfflineActionCard(
+                            title = "Group Expenses & Split",
+                            subtitle = "Equal split, deposits & transfers",
+                            iconEmoji = "👥",
+                            badgeColor = Color(0xFF0D9488),
+                            bgColor = Color(0xFFECFDF5),
+                            gradientColors = listOf(Color(0xFFECFDF5), Color(0xFFDBEAFE)),
+                            borderColors = listOf(Color(0xFF6EE7B7), Color(0xFF93C5FD)),
+                            titleColor = Color(0xFF0F4C81),
+                            onClick = {
+                                val intent = Intent(context, MealActivity::class.java).apply {
+                                    putExtra("route", "group_expenses")
+                                }
+                                context.startActivity(intent)
+                            }
                         )
 
                         OfflineActionCard(
@@ -1063,6 +1461,11 @@ fun HomeScreen(
                             }
                         }
 
+                        if (showSudokuOnHome) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            MiniSudokuCard(isProUser = isProUser)
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
                         HelpAndSuggestionCard()
                     }
@@ -1072,6 +1475,135 @@ fun HomeScreen(
 
     BackHandler(enabled = showEMI) {
         showEMI = false
+    }
+
+    if (showSudokuUnlockAdDialog) {
+        AlertDialog(
+            onDismissRequest = { showSudokuUnlockAdDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🧩 ", fontSize = 20.sp)
+                    Text(
+                        text = "Unlock Sudoku 9×9",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = Color(0xFF0F172A)
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Watch a short ad to enable Sudoku 9×9 on your homepage, or upgrade to PRO for instant ad-free access.",
+                        fontSize = 13.sp,
+                        color = Color(0xFF475569)
+                    )
+                    when {
+                        isLoadingUnlockAd -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFF2563EB)
+                            )
+                            Text(
+                                text = "Loading ad…",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                        unlockAdError != null -> Text(
+                            text = unlockAdError!!,
+                            fontSize = 11.5.sp,
+                            color = Color(0xFFBE123C),
+                            fontWeight = FontWeight.Medium
+                        )
+                        sudokuUnlockAd != null -> Text(
+                            text = "Tap Watch Ad below.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF15803D),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showUnlockAdForSudoku() },
+                    enabled = sudokuUnlockAd != null,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isLoadingUnlockAd) "Loading…" else "Watch Ad",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showSudokuUnlockAdDialog = false
+                            context.startActivity(Intent(context, ProBillingActivity::class.java))
+                        }
+                    ) {
+                        Text("PRO", fontWeight = FontWeight.Bold, color = Color(0xFF1D4ED8))
+                    }
+                    TextButton(onClick = { showSudokuUnlockAdDialog = false }) {
+                        Text("Cancel", color = Color(0xFF64748B))
+                    }
+                }
+            }
+        )
+    }
+
+    if (showSignOutConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirmDialog = false },
+            title = {
+                Text(
+                    "Sign Out & Clear Local Data?",
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A)
+                )
+            },
+            text = {
+                Text(
+                    "Signing out will permanently wipe all local records, notes, and settings on this device. Please back up to Google Drive or export a .db file first if you want to keep them.",
+                    fontSize = 13.sp,
+                    color = Color(0xFF475569)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutConfirmDialog = false
+                        onSignOutClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) {
+                    Text("Sign Out & Wipe", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     GlobalCalculatorOverlay()

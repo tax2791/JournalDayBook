@@ -6,6 +6,7 @@ package database
 import android.annotation.SuppressLint
 import android.app.DatePickerDialog
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -68,8 +69,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -79,15 +82,24 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.InsertChart
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -125,6 +137,8 @@ import androidx.core.content.edit
 import kotlinx.coroutines.delay
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.DriveBackupManager
+import com.kushal.mealapp.GoogleSignInActivity
+import com.kushal.mealapp.ProBillingActivity
 import com.vanpra.composematerialdialogs.MaterialDialog
 import com.vanpra.composematerialdialogs.MaterialDialogState
 import com.vanpra.composematerialdialogs.datetime.date.DatePickerDefaults
@@ -326,7 +340,8 @@ fun SummaryTable(
     viewModel: MealViewModel,
     onNavigateToAddExp: () -> Unit = {},
     isEmbedded: Boolean = false,
-    initialReportMode: SummaryReportMode? = null
+    initialReportMode: SummaryReportMode? = null,
+    onNavigateRoute: (String) -> Unit = {}
 ) {
     val allMeals by viewModel.allMeals1.observeAsState(emptyList())
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
@@ -700,15 +715,240 @@ fun SummaryTable(
         )
     }
 
-    Box(
-        modifier = if (isEmbedded) {
-            Modifier.fillMaxSize()
-        } else {
-            Modifier
-                .fillMaxSize()
-                .background(summaryBgBrush)
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val isProUser = remember(context) {
+        context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+            .getBoolean("isProVersion", false)
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !isEmbedded,
+        drawerContent = {
+            if (!isEmbedded) {
+                ModalDrawerSheet(
+                    drawerContainerColor = Color(0xFFFCF7FB),
+                    drawerShape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp),
+                    modifier = Modifier.width(290.dp)
+                ) {
+                    // Header Banner
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color(0xFFDB2777), Color(0xFF6366F1), Color(0xFF0284C7))
+                                )
+                            )
+                            .padding(horizontal = 20.dp, vertical = 20.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .background(Color.White.copy(alpha = 0.24f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("📘", fontSize = 20.sp)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Journal DayBook",
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White
+                                    )
+                                    if (isProUser) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color(0xFFFFD700)
+                                        ) {
+                                            Text(
+                                                "🌟 PRO",
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF3E2723),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    "Offline Expense Manager",
+                                    fontSize = 11.5.sp,
+                                    color = Color.White.copy(alpha = 0.88f)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = "EXPENSE MENU",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = Color(0xFF64748B),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
+
+                    // 1. Add Member / Account
+                    NavigationDrawerItem(
+                        label = { Text("Add Member / Account", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Outlined.GroupAdd, contentDescription = null, tint = Color(0xFF2563EB)) },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            if (!isProUser && allMembers.size >= 10) {
+                                Toast.makeText(
+                                    context,
+                                    "Free plan limit reached (10 members). Upgrade to PRO for unlimited.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                context.startActivity(Intent(context, ProBillingActivity::class.java))
+                            } else {
+                                onNavigateRoute("member_form")
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    // 2. Member / Account Directory
+                    NavigationDrawerItem(
+                        label = { Text("Member / Account", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Outlined.Person, contentDescription = null, tint = Color(0xFFDB2777)) },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            if (allMembers.isNotEmpty()) {
+                                onNavigateRoute("entity")
+                            } else {
+                                Toast.makeText(context, "No members or personal accounts available!", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    // 3. Add Expenditure
+                    NavigationDrawerItem(
+                        label = { Text("Add Expenditure", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = Color(0xFFEA580C)) },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            onNavigateRoute("add_meal_form")
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    // 4. Reports (current screen)
+                    NavigationDrawerItem(
+                        label = { Text("Reports", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Outlined.BarChart, contentDescription = null, tint = Color(0xFF2563EB)) },
+                        selected = true,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    // 5. Group Expenses & Split
+                    NavigationDrawerItem(
+                        label = { Text("Group Expenses & Split", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Outlined.Group, contentDescription = null, tint = Color(0xFFE11D48)) },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            onNavigateRoute("group_expenses")
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    // 6. Group Report
+                    NavigationDrawerItem(
+                        label = { Text("Group Report", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Outlined.Group, contentDescription = null, tint = Color(0xFF0284C7)) },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            onNavigateRoute("group_report")
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    // 7. Expense Pie Chart
+                    NavigationDrawerItem(
+                        label = { Text("Expense Pie Chart", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Outlined.InsertChart, contentDescription = null, tint = Color(0xFFEC4899)) },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            onNavigateRoute("chart")
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = Color(0xFFE9D5FF)
+                    )
+
+                    // 8. Backup to Drive
+                    NavigationDrawerItem(
+                        label = { Text("Backup to Drive", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                        icon = { Icon(Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF2563EB)) },
+                        selected = false,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            context.startActivity(Intent(context, GoogleSignInActivity::class.java))
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    // Footer Mode Chip
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, Color(0xFFC4B5FD)),
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    Brush.horizontalGradient(listOf(Color(0xFFFCE7F3), Color(0xFFE0F2FE)))
+                                )
+                                .padding(10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "⚡ Mode: Offline Expense App",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1E3A8A)
+                            )
+                        }
+                    }
+                }
+            }
         }
     ) {
+        Box(
+            modifier = if (isEmbedded) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .background(summaryBgBrush)
+            }
+        ) {
         Scaffold(
             modifier = if (isEmbedded) {
                 Modifier.fillMaxSize()
@@ -770,6 +1010,30 @@ fun SummaryTable(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
+                        if (!isEmbedded) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.9f))
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = Color(0xFFCBD5E1),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable {
+                                        coroutineScope.launch { drawerState.open() }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = "Open menu",
+                                    tint = Color(0xFF0F172A),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = "Journal DayBook",
                             fontSize = 15.sp,
@@ -1450,6 +1714,7 @@ fun SummaryTable(
                 }
             }
             com.kushal.mealapp.GlobalCalculatorOverlay()
+        }
         }
     }
 }

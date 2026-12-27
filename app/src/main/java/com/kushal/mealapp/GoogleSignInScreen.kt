@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -43,7 +44,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
@@ -61,10 +62,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -72,8 +71,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,25 +82,50 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException
 import com.google.firebase.auth.FirebaseAuth
+import database.findHostActivity
+import database.rewardedAdUnitId
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val BackupBgBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xFFFDF2F8),
+        Color(0xFFF5F3FF),
+        Color(0xFFEFF6FF)
+    )
+)
+
+private val BackupHeroGradientBrush = Brush.horizontalGradient(
+    colors = listOf(
+        Color(0xFF0F2942),
+        Color(0xFF1D4ED8),
+        Color(0xFF0D9488)
+    )
+)
+
 @Composable
 fun GoogleSignInScreenContent(
     account: GoogleSignInAccount? = null,
@@ -123,6 +145,15 @@ fun GoogleSignInScreenContent(
     var isImportingLocal by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var isDeletingAccount by remember { mutableStateOf(false) }
+    var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var showBackupAdDialog by remember { mutableStateOf(false) }
+    var backupRewardedAd by remember { mutableStateOf<RewardedAd?>(null) }
+    var isLoadingBackupAd by remember { mutableStateOf(false) }
+    var backupAdError by remember { mutableStateOf<String?>(null) }
+    var pendingBackupAfterAd by remember { mutableStateOf(false) }
+    var isLoadingDrive by remember { mutableStateOf(false) }
+    var driveBackupInfo by remember { mutableStateOf<DriveBackupManager.DriveBackupInfo?>(null) }
+    var driveStatusMessage by remember { mutableStateOf("Checking...") }
     var showDeleteAccountDialog by remember(openDeleteDialogOnStart) {
         mutableStateOf(
             openDeleteDialogOnStart &&
@@ -176,6 +207,11 @@ fun GoogleSignInScreenContent(
         ?: firebaseUser?.displayName?.takeIf { it.isNotBlank() }
         ?: userEmail
         ?: "Guest"
+    val avatarInitial = remember(userName, activeAccount) {
+        if (activeAccount != null) {
+            userName.trim().firstOrNull()?.uppercaseChar()?.toString()
+        } else null
+    }
 
     LaunchedEffect(activeAccount) {
         isProUser = DriveBackupManager.isProUser(context)
@@ -193,14 +229,128 @@ fun GoogleSignInScreenContent(
             hasUnlimitedBackup = cloudPromo
             requiresProForBackup = !cloudPro && !cloudPromo && months >= 3
         }
+
+        // Load Google Drive backup metadata for the details panel below Auto-Sync
+        if (activeAccount == null) {
+            driveBackupInfo = null
+            driveStatusMessage = "Sign in to check backup"
+            isLoadingDrive = false
+        } else if (!DriveBackupManager.isNetworkAvailable(context)) {
+            driveBackupInfo = null
+            driveStatusMessage = "Offline"
+            isLoadingDrive = false
+        } else {
+            isLoadingDrive = true
+            val info = DriveBackupManager.getDriveBackupInfo(activeAccount, context)
+            driveBackupInfo = info
+            driveStatusMessage = if (info != null) "Backup found" else "No backup yet"
+            isLoadingDrive = false
+        }
+    }
+
+    fun performDriveBackupNow(accountToUse: GoogleSignInAccount) {
+        scope.launch {
+            isBackingUp = true
+            try {
+                DriveBackupManager.uploadDatabaseToDrive(accountToUse, context)
+                val current = System.currentTimeMillis()
+                lastSyncTimeMs = current
+                prefs.edit {
+                    putLong("last_synced_time", current)
+                    putLong("last_drive_sync_time", current)
+                }
+                val info = DriveBackupManager.getDriveBackupInfo(accountToUse, context)
+                driveBackupInfo = info
+                driveStatusMessage = if (info != null) "Backup found" else "Backup uploaded"
+                Toast.makeText(context, "Backup successful ✅", Toast.LENGTH_SHORT).show()
+            } catch (e: UserRecoverableAuthIOException) {
+                Log.e("DriveBackup", "Auth required for Backup", e)
+                authLauncher?.launch(e.intent)
+            } catch (e: Exception) {
+                Log.e("DriveBackup", "Backup failed", e)
+                Toast.makeText(context, "Backup failed: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                isBackingUp = false
+            }
+        }
+    }
+
+    fun loadBackupRewardedAd() {
+        if (isProUser || isLoadingBackupAd || backupRewardedAd != null) return
+        isLoadingBackupAd = true
+        backupAdError = null
+        RewardedAd.load(
+            context.applicationContext,
+            rewardedAdUnitId(),
+            AdRequest.Builder().build(),
+            object : RewardedAdLoadCallback() {
+                override fun onAdLoaded(ad: RewardedAd) {
+                    isLoadingBackupAd = false
+                    backupAdError = null
+                    backupRewardedAd = ad
+                }
+
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    isLoadingBackupAd = false
+                    backupRewardedAd = null
+                    backupAdError = "Ad unavailable right now. Try again or upgrade to PRO."
+                    Log.w("DriveBackupAd", "Failed to load rewarded ad: ${error.message}")
+                }
+            }
+        )
+    }
+
+    fun openBackupAdPrompt() {
+        backupAdError = null
+        showBackupAdDialog = true
+        loadBackupRewardedAd()
+    }
+
+    fun showAdAndBackup() {
+        val ad = backupRewardedAd
+        val hostActivity = context.findHostActivity()
+        val acct = activeAccount
+        if (ad == null) {
+            loadBackupRewardedAd()
+            Toast.makeText(context, "Ad is loading, please tap again shortly.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (hostActivity == null || acct == null) {
+            Toast.makeText(context, "Unable to show ad right now.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        pendingBackupAfterAd = false
+        showBackupAdDialog = false
+        backupRewardedAd = null
+
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                if (pendingBackupAfterAd) {
+                    pendingBackupAfterAd = false
+                    performDriveBackupNow(acct)
+                }
+                loadBackupRewardedAd()
+            }
+
+            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                pendingBackupAfterAd = false
+                Toast.makeText(context, "Ad could not be shown. Please try again.", Toast.LENGTH_SHORT).show()
+                loadBackupRewardedAd()
+            }
+        }
+        ad.show(hostActivity) {
+            pendingBackupAfterAd = true
+        }
+    }
+
+    LaunchedEffect(requiresProForBackup, isProUser) {
+        if (requiresProForBackup && !isProUser) {
+            loadBackupRewardedAd()
+        }
     }
 
     fun redirectToProSubscription() {
-        Toast.makeText(
-            context,
-            "3+ months of My Expenses records reached. Upgrade to PRO for Drive Backup! 🚀",
-            Toast.LENGTH_LONG
-        ).show()
         context.startActivity(Intent(context, ProBillingActivity::class.java))
     }
 
@@ -212,37 +362,49 @@ fun GoogleSignInScreenContent(
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF1F5F9))
+            .background(BackupBgBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing),
-        containerColor = Color(0xFFF1F5F9),
+        containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Backup & Account",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 19.sp,
-                            color = Color(0xFF0F172A)
-                        )
-                        Text(
-                            text = "Google Drive sync, local backup & account",
-                            fontSize = 11.sp,
-                            color = Color(0xFF64748B)
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { (context as? Activity)?.finish() }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = { (context as? Activity)?.finish() },
+                    shape = CircleShape,
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color(0xFF0F172A)
+                            tint = Color(0xFF0F172A),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Backup to Drive",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        color = Color(0xFF0F172A),
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        text = "Cloud sync, local backup & account",
+                        fontSize = 11.sp,
+                        color = Color(0xFF64748B)
+                    )
+                }
+            }
         }
     ) { padding ->
         Column(
@@ -250,126 +412,134 @@ fun GoogleSignInScreenContent(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Flash Result Banner
+            // Compact Flash Result Banner
             flashMessage?.let { (isError, message) ->
-                Card(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isError) Color(0xFFFFEBEE) else Color(0xFFE8F5E9)
-                    ),
-                    border = BorderStroke(1.dp, if (isError) Color(0xFFEF5350) else Color(0xFF66BB6A))
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isError) Color(0xFFFFF1F2) else Color(0xFFECFDF5),
+                    border = BorderStroke(1.dp, if (isError) Color(0xFFFCA5A5) else Color(0xFF6EE7B7))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = if (isError) "⚠️ $message" else "✅ $message",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isError) Color(0xFFC62828) else Color(0xFF2E7D32),
+                            color = if (isError) Color(0xFFBE123C) else Color(0xFF047857),
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { flashMessage = null }) {
+                        TextButton(
+                            onClick = { flashMessage = null },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
                             Text(
                                 "OK",
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isError) Color(0xFFC62828) else Color(0xFF2E7D32)
+                                color = if (isError) Color(0xFFBE123C) else Color(0xFF047857)
                             )
                         }
                     }
                 }
             }
 
-            // Hero Account Header Card
+            // Compact Horizontal Hero Account Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF0F2942), Color(0xFF1565C0), Color(0xFF0D9488))
-                            )
-                        )
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .background(BackupHeroGradientBrush)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(68.dp)
-                            .background(Color.White.copy(alpha = 0.2f), CircleShape),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        modifier = Modifier.size(48.dp),
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.2f),
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f))
                     ) {
-                        Icon(
-                            imageVector = if (activeAccount != null) Icons.Default.AccountCircle else Icons.Default.Person,
-                            contentDescription = "User Icon",
-                            tint = Color.White,
-                            modifier = Modifier.size(48.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            if (avatarInitial != null) {
+                                Text(
+                                    text = avatarInitial,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = "User Icon",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = if (activeAccount != null) userName else "Connect Google Account",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!userEmail.isNullOrBlank()) {
-                        Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
-                            text = userEmail,
-                            fontSize = 13.sp,
-                            color = Color.White.copy(alpha = 0.88f),
+                            text = if (activeAccount != null) userName else "Connect Google Account",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    } else {
-                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Sign in to sync your database & PRO account",
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.85f)
+                            text = if (!userEmail.isNullOrBlank()) {
+                                userEmail
+                            } else {
+                                "Sync your database & PRO across devices"
+                            },
+                            fontSize = 11.5.sp,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BackupStatusBadge(
-                            text = if (activeAccount != null) "Connected" else "Offline Mode",
-                            bgColor = Color.White.copy(alpha = 0.2f),
-                            textColor = Color.White
-                        )
-                        if (activeAccount != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 3.dp)
+                        ) {
                             BackupStatusBadge(
-                                text = when {
-                                    isProUser -> "PRO Active"
-                                    hasUnlimitedBackup -> "Promo Backup"
-                                    requiresProForBackup -> "PRO Required"
-                                    else -> "Trial $expenseMonthsCount/3 mo"
-                                },
-                                bgColor = when {
-                                    isProUser -> Color(0xFFFFC107)
-                                    hasUnlimitedBackup -> Color(0xFF0D9488)
-                                    requiresProForBackup -> Color(0xFFFF9800)
-                                    else -> Color.White.copy(alpha = 0.2f)
-                                },
-                                textColor = if (isProUser) Color(0xFF4E342E) else Color.White
+                                text = if (activeAccount != null) "Connected" else "Offline Mode",
+                                bgColor = Color.White.copy(alpha = 0.2f),
+                                textColor = Color.White
                             )
+                            if (activeAccount != null) {
+                                BackupStatusBadge(
+                                    text = when {
+                                        isProUser -> "PRO"
+                                        hasUnlimitedBackup -> "Promo Backup"
+                                        requiresProForBackup -> "PRO Required"
+                                        else -> "Trial $expenseMonthsCount/3 mo"
+                                    },
+                                    bgColor = when {
+                                        isProUser -> Color(0xFFFBBF24)
+                                        hasUnlimitedBackup -> Color(0xFF14B8A6)
+                                        requiresProForBackup -> Color(0xFFF97316)
+                                        else -> Color.White.copy(alpha = 0.16f)
+                                    },
+                                    textColor = if (isProUser) Color(0xFF451A03) else Color.White
+                                )
+                            }
                         }
                     }
                 }
@@ -380,39 +550,49 @@ fun GoogleSignInScreenContent(
                     // Signed Out Card
                     BackupSectionCard(
                         title = "Cloud Sync & Account",
-                        subtitle = "Securely back up your records and keep PRO linked to your email.",
+                        subtitle = "Keep your records safely backed up in Google Drive.",
                         icon = Icons.Default.CloudUpload,
-                        iconTint = Color(0xFF1565C0),
-                        iconBg = Color(0xFFE3F2FD)
+                        iconTint = Color(0xFF2563EB),
+                        iconBg = Color(0xFFDBEAFE)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SignInBenefitItem("Automatic Google Drive app backup & restore")
-                            SignInBenefitItem("Cross-device PRO membership linked to your email")
-                            SignInBenefitItem("Full control to sign out or delete your account anytime")
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SignInBenefitItem("Automatic Google Drive backup & restore")
+                            SignInBenefitItem("Cross-device PRO linked to your email")
+                            SignInBenefitItem("Sign out or delete account anytime")
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Button(
-                            onClick = signIn,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F4C81)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, tint = Color.White)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Sign in with Google",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = Color.White
-                            )
+                            Button(
+                                onClick = signIn,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8)),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                                modifier = Modifier.height(38.dp),
+                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Login,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Sign in with Google",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
                 } else {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // 1. Google Drive Cloud Backup Card
                         BackupSectionCard(
@@ -422,7 +602,7 @@ fun GoogleSignInScreenContent(
                             iconTint = Color(0xFF0284C7),
                             iconBg = Color(0xFFE0F2FE)
                         ) {
-                            // Auto-Sync Row
+                            // Sleek Auto-Sync Row
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
@@ -432,7 +612,7 @@ fun GoogleSignInScreenContent(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -440,25 +620,27 @@ fun GoogleSignInScreenContent(
                                         Text(
                                             text = "Auto-Sync to Drive",
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
+                                            fontSize = 12.5.sp,
                                             color = Color(0xFF0F172A)
                                         )
                                         Text(
                                             text = if (autoSyncEnabled && !requiresProForBackup) {
-                                                "Automatic backup on saving entries is ON"
+                                                "Backs up automatically on save"
                                             } else {
-                                                "Auto-sync is turned OFF"
+                                                "Manual backup only"
                                             },
-                                            fontSize = 11.sp,
+                                            fontSize = 10.5.sp,
                                             color = Color(0xFF64748B)
                                         )
                                     }
-                                    Spacer(Modifier.width(8.dp))
                                     Switch(
                                         checked = autoSyncEnabled && !requiresProForBackup,
+                                        modifier = Modifier.scale(0.85f),
                                         colors = SwitchDefaults.colors(
                                             checkedThumbColor = Color.White,
-                                            checkedTrackColor = Color(0xFF0D9488)
+                                            checkedTrackColor = Color(0xFF0D9488),
+                                            uncheckedThumbColor = Color.White,
+                                            uncheckedTrackColor = Color(0xFFCBD5E1)
                                         ),
                                         onCheckedChange = { enabled ->
                                             if (enabled) {
@@ -468,7 +650,7 @@ fun GoogleSignInScreenContent(
                                                     if (needsPro) {
                                                         autoSyncEnabled = false
                                                         DriveBackupManager.setAutoSyncEnabled(context, false)
-                                                        redirectToProSubscription()
+                                                        openBackupAdPrompt()
                                                     } else {
                                                         autoSyncEnabled = true
                                                         DriveBackupManager.setAutoSyncEnabled(context, true)
@@ -485,60 +667,129 @@ fun GoogleSignInScreenContent(
                                 }
                             }
 
-                            // Trial / Promo / PRO status notice
+                            // Google Drive Backup Details (moved from My Account)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    DriveDetailRow("Last Synced (Device)", formatLastSync(lastSyncTimeMs))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Cloud Status",
+                                            fontSize = 11.5.sp,
+                                            color = Color(0xFF64748B)
+                                        )
+                                        if (isLoadingDrive) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(11.dp),
+                                                    strokeWidth = 1.8.dp,
+                                                    color = Color(0xFF0284C7)
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(
+                                                    text = "Checking...",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFF0284C7)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = driveStatusMessage,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (driveBackupInfo != null) Color(0xFF0F766E) else Color(0xFF334155),
+                                                textAlign = TextAlign.End
+                                            )
+                                        }
+                                    }
+                                    driveBackupInfo?.let { info ->
+                                        val cloudTime = info.modifiedTimeMs
+                                        DriveDetailRow(
+                                            "Last Cloud Update",
+                                            if (cloudTime != null && cloudTime > 0L) formatLastSync(cloudTime) else "—"
+                                        )
+                                    }
+                                    HorizontalDivider(color = Color(0xFFE2E8F0))
+                                    DriveDetailRow(
+                                        "Backup Plan",
+                                        when {
+                                            isProUser -> "Unlimited (PRO)"
+                                            hasUnlimitedBackup -> "Unlimited (Promo · Ad-Supported)"
+                                            expenseMonthsCount >= 3 -> "Ad per backup / PRO ($expenseMonthsCount mo)"
+                                            else -> "Free Trial ($expenseMonthsCount/3 mo)"
+                                        }
+                                    )
+                                }
+                            }
+
+                            // Compact Trial / Promo / PRO Status Chip
                             if (requiresProForBackup) {
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { redirectToProSubscription() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color(0xFFFFF8E1),
-                                    border = BorderStroke(1.dp, Color(0xFFFFB74D))
+                                        .clickable { openBackupAdPrompt() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFFFFBEB),
+                                    border = BorderStroke(1.dp, Color(0xFFFCD34D))
                                 ) {
                                     Text(
-                                        text = "🌟 Trial Ended (3+ months of My Expenses). Upgrade to PRO to continue Drive Backup.",
-                                        fontSize = 12.sp,
+                                        text = "🌟 Trial ended (3+ mo). Watch a short ad to backup now, or upgrade to PRO for auto-sync.",
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFE65100),
-                                        modifier = Modifier.padding(12.dp)
+                                        color = Color(0xFFB45309),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                     )
                                 }
                             } else if (!isProUser && hasUnlimitedBackup) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color(0xFFCCFBF1),
-                                    border = BorderStroke(1.dp, Color(0xFF5EEAD4))
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFF0FDFA),
+                                    border = BorderStroke(1.dp, Color(0xFF99F6E4))
                                 ) {
                                     Text(
-                                        text = "🎁 Promotional Access: Unlimited Drive Backup is active (ad-supported).",
-                                        fontSize = 12.sp,
+                                        text = "🎁 Promo Access: Unlimited Drive Backup active (ad-supported).",
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color(0xFF0F766E),
-                                        modifier = Modifier.padding(12.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                     )
                                 }
                             } else if (!isProUser) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color(0xFFE3F2FD),
-                                    border = BorderStroke(1.dp, Color(0xFF90CAF9))
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFEFF6FF),
+                                    border = BorderStroke(1.dp, Color(0xFFBFDBFE))
                                 ) {
                                     Text(
-                                        text = "🆓 Trial Active ($expenseMonthsCount/3 months of My Expenses) — Free Drive Backup up to 3 months.",
-                                        fontSize = 12.sp,
+                                        text = "🆓 Trial Active ($expenseMonthsCount/3 mo) · Free Drive Backup up to 3 months.",
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF1565C0),
-                                        modifier = Modifier.padding(12.dp)
+                                        color = Color(0xFF1D4ED8),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                     )
                                 }
                             }
 
-                            // Manual Backup & Restore Buttons
+                            // Small Side-by-Side Backup & Restore Buttons
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     onClick = {
@@ -546,58 +797,47 @@ fun GoogleSignInScreenContent(
                                             val needsPro = DriveBackupManager.requiresProForExpensesBackup(context)
                                             requiresProForBackup = needsPro
                                             if (needsPro) {
-                                                redirectToProSubscription()
+                                                openBackupAdPrompt()
                                                 return@launch
                                             }
-                                            isBackingUp = true
-                                            try {
-                                                DriveBackupManager.uploadDatabaseToDrive(activeAccount!!, context)
-                                                val current = System.currentTimeMillis()
-                                                lastSyncTimeMs = current
-                                                prefs.edit {
-                                                    putLong("last_synced_time", current)
-                                                    putLong("last_drive_sync_time", current)
-                                                }
-                                                Toast.makeText(context, "Backup successful ✅", Toast.LENGTH_SHORT).show()
-                                            } catch (e: UserRecoverableAuthIOException) {
-                                                Log.e("DriveBackup", "Auth required for Backup", e)
-                                                authLauncher?.launch(e.intent)
-                                            } catch (e: Exception) {
-                                                Log.e("DriveBackup", "Backup failed", e)
-                                                Toast.makeText(context, "Backup failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                                            } finally {
-                                                isBackingUp = false
-                                            }
+                                            performDriveBackupNow(activeAccount!!)
                                         }
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp),
-                                    shape = RoundedCornerShape(12.dp),
+                                        .height(36.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (requiresProForBackup) Color(0xFFE65100) else Color(0xFF16A34A)
+                                        containerColor = if (requiresProForBackup) Color(0xFFD97706) else Color(0xFF16A34A)
                                     ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
                                     enabled = !isBackingUp && !restoring
                                 ) {
                                     if (isBackingUp) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 1.8.dp,
                                             color = Color.White
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Backing Up...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Backing up...", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     } else {
-                                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
+                                        Icon(
+                                            if (requiresProForBackup) Icons.Default.PlayArrow else Icons.Default.CloudUpload,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = when {
-                                                requiresProForBackup -> "Upgrade PRO"
+                                                requiresProForBackup -> "Ad & Backup"
                                                 !isProUser && !hasUnlimitedBackup -> "Backup (Trial)"
                                                 else -> "Backup Now"
                                             },
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -630,98 +870,32 @@ fun GoogleSignInScreenContent(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.2.dp, Color(0xFF0284C7)),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF0284C7)),
+                                        .height(36.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF0284C7)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color(0xFFF0F9FF),
+                                        contentColor = Color(0xFF0284C7)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                     enabled = !restoring && !isBackingUp
                                 ) {
                                     if (restoring) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 1.8.dp,
                                             color = Color(0xFF0284C7)
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Restoring...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    } else {
-                                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Restore", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Account & Security (Sign Out / Delete Account) Card
-                        BackupSectionCard(
-                            title = "Account & Security",
-                            subtitle = "Manage your Google sign-in session or permanently delete your account.",
-                            icon = Icons.Default.Security,
-                            iconTint = Color(0xFFD32F2F),
-                            iconBg = Color(0xFFFFEBEE),
-                            borderColor = Color(0xFFFECACA)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    lastSyncTimeMs = 0L
-                                    prefs.edit {
-                                        putLong("last_synced_time", 0L)
-                                        putLong("last_drive_sync_time", 0L)
-                                    }
-                                    signOut()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF334155))
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Sign Out from Google", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            }
-
-                            if (deleteAccount != null) {
-                                Button(
-                                    onClick = { showDeleteAccountDialog = true },
-                                    enabled = !isDeletingAccount && !isBackingUp && !restoring,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFFFEBEE),
-                                        contentColor = Color(0xFFC62828)
-                                    ),
-                                    border = BorderStroke(1.dp, Color(0xFFEF9A9A)),
-                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                                ) {
-                                    if (isDeletingAccount) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = Color(0xFFD32F2F)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            "Deleting Account & Backup...",
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFC62828)
-                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Restoring...", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     } else {
                                         Icon(
-                                            Icons.Default.DeleteForever,
+                                            Icons.Default.CloudDownload,
                                             contentDescription = null,
-                                            modifier = Modifier.size(19.dp)
+                                            modifier = Modifier.size(15.dp)
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            "Delete Account & Drive Backup",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -730,17 +904,17 @@ fun GoogleSignInScreenContent(
                 }
             }
 
-            // 3. Offline Mobile Database Export / Import (Always Available)
+            // Offline Mobile Database Export / Import (Always Available)
             BackupSectionCard(
                 title = "Offline Mobile Backup",
-                subtitle = "Export or import your database directly on your phone without Google Sign-In.",
+                subtitle = "Save or restore a local .db file anytime, no sign-in needed.",
                 icon = Icons.Default.Storage,
                 iconTint = Color(0xFF0F766E),
                 iconBg = Color(0xFFCCFBF1)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
@@ -749,21 +923,27 @@ fun GoogleSignInScreenContent(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(36.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
                         enabled = !isExportingLocal && !isImportingLocal
                     ) {
                         if (isExportingLocal) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.8.dp,
                                 color = Color.White
                             )
                         } else {
-                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Export DB", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                Icons.Default.FileUpload,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Export DB", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
 
@@ -771,41 +951,279 @@ fun GoogleSignInScreenContent(
                         onClick = { importDbLauncher.launch(arrayOf("*/*")) },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.2.dp, Color(0xFF1565C0)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF1565C0)),
+                            .height(36.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFF1D4ED8)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0xFFEFF6FF),
+                            contentColor = Color(0xFF1D4ED8)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         enabled = !isExportingLocal && !isImportingLocal
                     ) {
                         if (isImportingLocal) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = Color(0xFF1565C0)
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.8.dp,
+                                color = Color(0xFF1D4ED8)
                             )
                         } else {
-                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import DB", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                Icons.Default.FileDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Import DB", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            // Account & Security Card (Signed-In Only)
+            if (activeAccount != null) {
+                BackupSectionCard(
+                    title = "Account & Security",
+                    subtitle = "Sign out or permanently delete your account & backup.",
+                    icon = Icons.Default.Security,
+                    iconTint = Color(0xFFE11D48),
+                    iconBg = Color(0xFFFFE4E6),
+                    borderColor = Color(0xFFFECDD3)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showSignOutConfirmDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color(0xFFF8FAFC),
+                                contentColor = Color(0xFF334155)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Sign Out", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
+                        }
+
+                        if (deleteAccount != null) {
+                            OutlinedButton(
+                                onClick = { showDeleteAccountDialog = true },
+                                enabled = !isDeletingAccount && !isBackingUp && !restoring,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color(0xFFFFF1F2),
+                                    contentColor = Color(0xFFDC2626)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                            ) {
+                                if (isDeletingAccount) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(13.dp),
+                                        strokeWidth = 1.8.dp,
+                                        color = Color(0xFFDC2626)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Deleting...", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                } else {
+                                    Icon(
+                                        Icons.Default.DeleteForever,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Delete Account", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
         }
+    }
+
+    if (showBackupAdDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupAdDialog = false },
+            title = {
+                Text(
+                    "Watch Ad to Backup",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color(0xFF0F172A)
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Your 3-month free backup trial has ended. Watch a short ad to back up your data to Google Drive now, or upgrade to PRO for unlimited automatic sync.",
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF475569)
+                    )
+                    when {
+                        isLoadingBackupAd -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFF2563EB)
+                            )
+                            Text(
+                                text = "Loading ad…",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                        backupAdError != null -> Text(
+                            text = backupAdError!!,
+                            fontSize = 11.5.sp,
+                            color = Color(0xFFBE123C),
+                            fontWeight = FontWeight.Medium
+                        )
+                        backupRewardedAd != null -> Text(
+                            text = "Tap Watch Ad below.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF15803D),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showAdAndBackup() },
+                    enabled = backupRewardedAd != null,
+                    modifier = Modifier.height(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isLoadingBackupAd) "Loading…" else "Watch Ad",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = {
+                            showBackupAdDialog = false
+                            redirectToProSubscription()
+                        },
+                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                    ) {
+                        Text("PRO", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1D4ED8))
+                    }
+                    TextButton(
+                        onClick = { showBackupAdDialog = false },
+                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                    ) {
+                        Text("Cancel", fontSize = 12.sp, color = Color(0xFF64748B))
+                    }
+                }
+            }
+        )
+    }
+
+    if (showSignOutConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirmDialog = false },
+            title = {
+                Text(
+                    "Sign Out & Clear Local Data?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color(0xFF0F172A)
+                )
+            },
+            text = {
+                Text(
+                    "Signing out will permanently wipe all local records, notes, and settings on this device. Please back up to Google Drive or export a .db file first if you want to keep them.",
+                    fontSize = 12.5.sp,
+                    color = Color(0xFF475569)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutConfirmDialog = false
+                        lastSyncTimeMs = 0L
+                        prefs.edit {
+                            putLong("last_synced_time", 0L)
+                            putLong("last_drive_sync_time", 0L)
+                        }
+                        signOut()
+                    },
+                    modifier = Modifier.height(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) {
+                    Text(
+                        "Sign Out & Wipe",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSignOutConfirmDialog = false },
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                ) {
+                    Text("Cancel", fontSize = 12.sp)
+                }
+            }
+        )
     }
 
     pendingImportUri?.let { uriToImport ->
         AlertDialog(
             onDismissRequest = { if (!isImportingLocal) pendingImportUri = null },
             title = {
-                Text("Import Offline Database?", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                Text(
+                    "Import Offline Database?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = Color(0xFF0F172A)
+                )
             },
             text = {
                 Text(
                     "Importing a backup file will replace your current local database and restart the app. Make sure the selected file is a valid Journal DayBook .db backup.",
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     color = Color(0xFF475569)
                 )
             },
@@ -828,15 +1246,21 @@ fun GoogleSignInScreenContent(
                             }
                         }
                     },
+                    modifier = Modifier.height(36.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1565C0))
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8))
                 ) {
-                    Text("Import & Restore", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Import & Restore", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImportUri = null }) {
-                    Text("Cancel")
+                TextButton(
+                    onClick = { pendingImportUri = null },
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                ) {
+                    Text("Cancel", fontSize = 12.sp)
                 }
             }
         )
@@ -860,11 +1284,12 @@ fun GoogleSignInScreenContent(
                 Text(
                     "Delete Google Account?",
                     fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
                     color = Color(0xFFD32F2F)
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
@@ -877,7 +1302,7 @@ fun GoogleSignInScreenContent(
                             } else {
                                 "⚠️ WARNING: Your Google sign-in account will be permanently deleted. Your Google Drive database backup will be kept."
                             },
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFB71C1C),
                             modifier = Modifier.padding(10.dp)
@@ -885,7 +1310,7 @@ fun GoogleSignInScreenContent(
                     }
                     Text(
                         "This permanently deletes your Firebase sign-in account and revokes Google access for this app. Tip: export an offline .db backup first if needed.",
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         color = Color(0xFF475569)
                     )
                     Surface(
@@ -898,17 +1323,17 @@ fun GoogleSignInScreenContent(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Checkbox(
                                 checked = deleteDriveBackupChecked,
                                 onCheckedChange = { deleteDriveBackupChecked = it },
                                 colors = CheckboxDefaults.colors(checkedColor = Color(0xFFD32F2F))
                             )
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(2.dp))
                             Text(
                                 "Also delete Google Drive database backup",
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFF0F172A)
                             )
@@ -938,19 +1363,26 @@ fun GoogleSignInScreenContent(
                             }
                         }
                     },
+                    modifier = Modifier.height(36.dp),
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
                 ) {
                     Text(
                         if (deleteDriveBackupChecked) "Delete Account & Backup" else "Delete Account",
                         color = Color.White,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteAccountDialog = false }) {
-                    Text("Cancel")
+                TextButton(
+                    onClick = { showDeleteAccountDialog = false },
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                ) {
+                    Text("Cancel", fontSize = 12.sp)
                 }
             }
         )
@@ -969,10 +1401,11 @@ private fun BackupStatusBadge(
     ) {
         Text(
             text = text,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = textColor,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }
@@ -984,12 +1417,12 @@ private fun SignInBenefitItem(text: String) {
             imageVector = Icons.Default.CheckCircle,
             contentDescription = null,
             tint = Color(0xFF0D9488),
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(15.dp)
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
             text = text,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             color = Color(0xFF334155),
             fontWeight = FontWeight.Medium
         )
@@ -1008,48 +1441,74 @@ private fun BackupSectionCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, borderColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .background(iconBg, CircleShape),
+                        .size(30.dp)
+                        .background(iconBg, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = iconTint,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(9.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        fontSize = 15.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF0F172A)
                     )
                     Text(
                         text = subtitle,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         color = Color(0xFF64748B)
                     )
                 }
             }
-            HorizontalDivider(color = Color(0xFFE2E8F0))
+            HorizontalDivider(color = Color(0xFFF1F5F9))
             content()
         }
+    }
+}
+
+@Composable
+private fun DriveDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            color = Color(0xFF64748B),
+            modifier = Modifier.padding(end = 10.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF0F172A),
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
     }
 }

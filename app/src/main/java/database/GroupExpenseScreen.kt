@@ -1,6 +1,8 @@
 package database
 
 import android.app.DatePickerDialog
+import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,10 +18,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
@@ -37,6 +45,9 @@ import androidx.compose.ui.unit.sp
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.FloatingCalculatorState
 import com.kushal.mealapp.GlobalCalculatorOverlay
+import com.kushal.mealapp.GoogleSignInActivity
+import com.kushal.mealapp.ProBillingActivity
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -61,9 +72,16 @@ private data class GroupMemberBalanceRow(
 @Composable
 fun GroupExpenseScreen(
     viewModel: MealViewModel,
-    onNavigateToAddMember: () -> Unit = {}
+    onNavigateToAddMember: () -> Unit = {},
+    onNavigateRoute: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val isProUser = remember(context) {
+        context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+            .getBoolean("isProVersion", false)
+    }
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
     val allGroupTransactions by viewModel.allGroupTransactions.collectAsState(initial = emptyList())
     val allMeals by viewModel.allMeals1.observeAsState(emptyList())
@@ -256,6 +274,184 @@ fun GroupExpenseScreen(
         }
     }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = Color(0xFFFCF7FB),
+                drawerShape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp),
+                modifier = Modifier.width(290.dp)
+            ) {
+                // Header Banner
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF0F766E), Color(0xFF0284C7), Color(0xFF4F46E5))
+                            )
+                        )
+                        .padding(horizontal = 20.dp, vertical = 20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .background(Color.White.copy(alpha = 0.24f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("👥", fontSize = 20.sp)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Group Split",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                                if (isProUser) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFFFFD700)
+                                    ) {
+                                        Text(
+                                            "🌟 PRO",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF3E2723),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                "Group expenses & settlements",
+                                fontSize = 11.5.sp,
+                                color = Color.White.copy(alpha = 0.88f)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "GROUP MENU",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = Color(0xFF64748B),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+
+                // 1. Group Expenses & Split (current screen)
+                NavigationDrawerItem(
+                    label = { Text("Group Expenses & Split", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                    icon = { Icon(Icons.Outlined.Group, contentDescription = null, tint = Color(0xFFE11D48)) },
+                    selected = true,
+                    onClick = { scope.launch { drawerState.close() } },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                )
+
+                // 2. Group Report
+                NavigationDrawerItem(
+                    label = { Text("Group Report", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                    icon = { Icon(Icons.Outlined.Assessment, contentDescription = null, tint = Color(0xFF0284C7)) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onNavigateRoute("group_report")
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                )
+
+                // 3. Add Group / Member
+                NavigationDrawerItem(
+                    label = { Text("Add Group / Member", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                    icon = { Icon(Icons.Outlined.GroupAdd, contentDescription = null, tint = Color(0xFF0F766E)) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        if (!isProUser && allMembers.size >= 10) {
+                            Toast.makeText(
+                                context,
+                                "Free plan limit reached (10 members). Upgrade to PRO for unlimited.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            context.startActivity(Intent(context, ProBillingActivity::class.java))
+                        } else {
+                            onNavigateToAddMember()
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                )
+
+                // 4. Group Directory
+                NavigationDrawerItem(
+                    label = { Text("Group Directory", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                    icon = { Icon(Icons.Outlined.Groups, contentDescription = null, tint = Color(0xFF6366F1)) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        if (groupMembers.isNotEmpty()) {
+                            onNavigateRoute("entity_group")
+                        } else {
+                            Toast.makeText(context, "No groups or group members available!", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = Color(0xFFBAE6FD)
+                )
+
+                // 5. Backup to Drive
+                NavigationDrawerItem(
+                    label = { Text("Backup to Drive", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) },
+                    icon = { Icon(Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF2563EB)) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        context.startActivity(Intent(context, GoogleSignInActivity::class.java))
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Footer Chip
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, Color(0xFF93C5FD)),
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFFECFDF5), Color(0xFFDBEAFE)))
+                            )
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "👥 Mode: Group Expenses & Split",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F172A)
+                        )
+                    }
+                }
+            }
+        }
+    ) {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -274,18 +470,39 @@ fun GroupExpenseScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Group Expenses & Split",
-                        color = Color(0xFF0F172A),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp
-                    )
-                    Text(
-                        text = "Auto split, deposits & transfers",
-                        fontSize = 10.sp,
-                        color = Color(0xFF64748B)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = { scope.launch { drawerState.open() } },
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.9f),
+                        border = BorderStroke(0.8.dp, Color(0xFFCBD5E1)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Open group menu",
+                                tint = Color(0xFF0F172A),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Group Expenses & Split",
+                            color = Color(0xFF0F172A),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp
+                        )
+                        Text(
+                            text = "Auto split, deposits & transfers",
+                            fontSize = 10.sp,
+                            color = Color(0xFF64748B)
+                        )
+                    }
                 }
 
                 Surface(
@@ -961,6 +1178,7 @@ fun GroupExpenseScreen(
     }
 
     GlobalCalculatorOverlay()
+    }
 }
 
 @Composable

@@ -3,6 +3,7 @@
 
 package com.kushal.mealapp
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -25,6 +26,7 @@ import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import database.MyApp
 import kotlinx.coroutines.launch
 
 class GoogleSignInActivity : ComponentActivity() {
@@ -60,15 +62,14 @@ class GoogleSignInActivity : ComponentActivity() {
             resultMessage: String?,
             onDone: (Boolean, String?) -> Unit
         ) {
-            context.getSharedPreferences("meal_prefs", MODE_PRIVATE).edit()
-                .putLong("last_synced_time", 0L)
-                .putLong("last_drive_sync_time", 0L)
-                .apply()
-            GoogleUserProfileStore.clearLocalPro(context)
-            googleSignInClient.revokeAccess().addOnCompleteListener {
-                firebaseAuth.signOut()
-                userState = null
-                onDone(true, resultMessage)
+            scope.launch {
+                GoogleUserProfileStore.clearLocalPro(context)
+                MyApp.wipeAllLocalUserData(context)
+                googleSignInClient.revokeAccess().addOnCompleteListener {
+                    firebaseAuth.signOut()
+                    userState = null
+                    onDone(true, resultMessage)
+                }
             }
         }
 
@@ -185,6 +186,16 @@ class GoogleSignInActivity : ComponentActivity() {
             }
         }
 
+        val authLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == RESULT_OK) {
+                Toast.makeText(context, "Permission granted, please try again.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Permission denied.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         val launcher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.StartActivityForResult()
         ) { result ->
@@ -200,23 +211,42 @@ class GoogleSignInActivity : ComponentActivity() {
                             userState = syncedAccount
                             GoogleUserProfileStore.saveBasicProfile(context, syncedAccount)
                             Log.d("SignIn", "Firebase sign-in completed")
-                            Toast.makeText(context, "Logged in as ${syncedAccount.displayName} ✅", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                when (val restoreResult = DriveBackupManager.autoRestoreOnSignIn(syncedAccount, context)) {
+                                    is DriveBackupManager.AutoRestoreResult.Restored -> {
+                                        Toast.makeText(
+                                            context,
+                                            "Logged in & backup restored from Google Drive ✅",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        val intent = Intent(context, HomeActivity::class.java).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                    is DriveBackupManager.AutoRestoreResult.PermissionRequired -> {
+                                        Toast.makeText(
+                                            context,
+                                            "Grant Drive permission to auto-restore your backup",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        authLauncher.launch(restoreResult.intent)
+                                    }
+                                    else -> {
+                                        Toast.makeText(
+                                            context,
+                                            "Logged in as ${syncedAccount.displayName} ✅",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             } catch (e: Exception) {
                 Log.e("SignIn", "Google sign-in failed", e)
                 Toast.makeText(context, "Sign-in failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        val authLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            if (result.resultCode == RESULT_OK) {
-                Toast.makeText(context, "Permission granted, please try again.", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Permission denied.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -233,10 +263,22 @@ class GoogleSignInActivity : ComponentActivity() {
                         launcher.launch(signInIntent)
                     },
                     signOut = {
-                        GoogleUserProfileStore.clearLocalPro(context)
-                        firebaseAuth.signOut()
-                        googleSignInClient.signOut().addOnCompleteListener {
-                            userState = null
+                        scope.launch {
+                            GoogleUserProfileStore.clearLocalPro(context)
+                            MyApp.wipeAllLocalUserData(context)
+                            firebaseAuth.signOut()
+                            googleSignInClient.signOut().addOnCompleteListener {
+                                userState = null
+                                Toast.makeText(
+                                    context,
+                                    "Signed out & local data cleared",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                val intent = Intent(context, HomeActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                }
+                                context.startActivity(intent)
+                            }
                         }
                     },
                     deleteAccount = { deleteDriveBackup, onDone ->

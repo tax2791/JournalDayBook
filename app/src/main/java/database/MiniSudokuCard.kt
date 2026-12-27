@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -96,9 +97,9 @@ private enum class SudokuDifficulty(
     val borderColor: Color,
     val textColor: Color
 ) {
-    EASY("Easy", 36, Color(0xFFDBEAFE), Color(0xFF93C5FD), Color(0xFF1D4ED8)),
-    MEDIUM("Med", 46, Color(0xFFFCE7F3), Color(0xFFF9A8D4), Color(0xFFBE185D)),
-    HARD("Hard", 54, Color(0xFFFEE2E2), Color(0xFFFCA5A5), Color(0xFFB91C1C));
+    EASY("Easy", 42, Color(0xFFDBEAFE), Color(0xFF93C5FD), Color(0xFF1D4ED8)),
+    MEDIUM("Med", 50, Color(0xFFFCE7F3), Color(0xFFF9A8D4), Color(0xFFBE185D)),
+    HARD("Hard", 58, Color(0xFFFEE2E2), Color(0xFFFCA5A5), Color(0xFFB91C1C));
 
     fun next(): SudokuDifficulty = when (this) {
         EASY -> MEDIUM
@@ -113,44 +114,183 @@ private data class MiniSudokuPuzzle(
     val givenMask: List<Boolean>
 )
 
+/**
+ * Generates a genuinely random, non-cyclic 9×9 Sudoku using randomized DFS backtracking
+ * with bitmask constraint checks and balanced, uniqueness-checked clue removal.
+ */
 private fun generateSudoku9x9(blanks: Int): MiniSudokuPuzzle {
-    // Valid canonical 9x9 Sudoku (3x3 sub-boxes)
-    val base = listOf(
-        1, 2, 3, 4, 5, 6, 7, 8, 9,
-        4, 5, 6, 7, 8, 9, 1, 2, 3,
-        7, 8, 9, 1, 2, 3, 4, 5, 6,
-        2, 3, 1, 5, 6, 4, 8, 9, 7,
-        5, 6, 4, 8, 9, 7, 2, 3, 1,
-        8, 9, 7, 2, 3, 1, 5, 6, 4,
-        3, 1, 2, 6, 4, 5, 9, 7, 8,
-        6, 4, 5, 9, 7, 8, 3, 1, 2,
-        9, 7, 8, 3, 1, 2, 6, 4, 5
-    )
     val rng = Random(System.nanoTime())
-    val digitMap = (1..9).shuffled(rng)
+    val grid = IntArray(81)
+    val rowMask = IntArray(9)
+    val colMask = IntArray(9)
+    val boxMask = IntArray(9)
 
-    // Safely shuffle rows within each 3-row band and shuffle the 3 bands
-    val bands = listOf(listOf(0, 1, 2), listOf(3, 4, 5), listOf(6, 7, 8)).shuffled(rng)
-    val rowOrder = bands.flatMap { it.shuffled(rng) }
-
-    // Safely shuffle columns within each 3-column stack and shuffle the 3 stacks
-    val stacks = listOf(listOf(0, 1, 2), listOf(3, 4, 5), listOf(6, 7, 8)).shuffled(rng)
-    val colOrder = stacks.flatMap { it.shuffled(rng) }
-
-    val solution = List(81) { idx ->
-        val r = rowOrder[idx / 9]
-        val c = colOrder[idx % 9]
-        val original = base[r * 9 + c]
-        digitMap[original - 1]
+    fun place(idx: Int, num: Int) {
+        val r = idx / 9
+        val c = idx % 9
+        val b = (r / 3) * 3 + (c / 3)
+        val bit = 1 shl num
+        grid[idx] = num
+        rowMask[r] = rowMask[r] or bit
+        colMask[c] = colMask[c] or bit
+        boxMask[b] = boxMask[b] or bit
     }
 
-    val blankIndices = (0 until 81).shuffled(rng).take(blanks.coerceIn(20, 56)).toSet()
-    val givenMask = List(81) { idx -> idx !in blankIndices }
-    val initialBoard = List(81) { idx -> if (givenMask[idx]) solution[idx] else 0 }
+    fun unplace(idx: Int, num: Int) {
+        val r = idx / 9
+        val c = idx % 9
+        val b = (r / 3) * 3 + (c / 3)
+        val clear = (1 shl num).inv()
+        grid[idx] = 0
+        rowMask[r] = rowMask[r] and clear
+        colMask[c] = colMask[c] and clear
+        boxMask[b] = boxMask[b] and clear
+    }
 
+    fun fillGrid(idx: Int): Boolean {
+        if (idx == 81) return true
+        val r = idx / 9
+        val c = idx % 9
+        val b = (r / 3) * 3 + (c / 3)
+        val used = rowMask[r] or colMask[c] or boxMask[b]
+        val candidates = (1..9).filter { (used and (1 shl it)) == 0 }.shuffled(rng)
+        for (num in candidates) {
+            place(idx, num)
+            if (fillGrid(idx + 1)) return true
+            unplace(idx, num)
+        }
+        return false
+    }
+
+    fillGrid(0)
+    val solution = grid.toList()
+
+    // Check uniqueness with MRV heuristic and a strict node budget so UI generation stays instant
+    fun hasUniqueSolution(testBoard: IntArray, nodeBudget: Int = 2500): Boolean {
+        val rMask = IntArray(9)
+        val cMask = IntArray(9)
+        val bMask = IntArray(9)
+        for (i in 0 until 81) {
+            val v = testBoard[i]
+            if (v != 0) {
+                val r = i / 9
+                val c = i % 9
+                val b = (r / 3) * 3 + (c / 3)
+                val bit = 1 shl v
+                rMask[r] = rMask[r] or bit
+                cMask[c] = cMask[c] or bit
+                bMask[b] = bMask[b] or bit
+            }
+        }
+        var solutions = 0
+        var nodes = 0
+        var aborted = false
+
+        fun search() {
+            if (solutions >= 2 || aborted) return
+            if (++nodes > nodeBudget) {
+                aborted = true
+                return
+            }
+            var bestIdx = -1
+            var bestCount = 10
+            var bestUsed = 0
+            for (i in 0 until 81) {
+                if (testBoard[i] != 0) continue
+                val r = i / 9
+                val c = i % 9
+                val b = (r / 3) * 3 + (c / 3)
+                val used = rMask[r] or cMask[c] or bMask[b]
+                val count = 9 - Integer.bitCount(used and 0x3FE)
+                if (count == 0) return
+                if (count < bestCount) {
+                    bestCount = count
+                    bestIdx = i
+                    bestUsed = used
+                    if (count == 1) break
+                }
+            }
+            if (bestIdx == -1) {
+                solutions++
+                return
+            }
+            val r = bestIdx / 9
+            val c = bestIdx % 9
+            val b = (r / 3) * 3 + (c / 3)
+            for (num in 1..9) {
+                val bit = 1 shl num
+                if ((bestUsed and bit) != 0) continue
+                testBoard[bestIdx] = num
+                rMask[r] = rMask[r] or bit
+                cMask[c] = cMask[c] or bit
+                bMask[b] = bMask[b] or bit
+                search()
+                testBoard[bestIdx] = 0
+                val clear = bit.inv()
+                rMask[r] = rMask[r] and clear
+                cMask[c] = cMask[c] and clear
+                bMask[b] = bMask[b] and clear
+                if (solutions >= 2 || aborted) return
+            }
+        }
+
+        search()
+        return !aborted && solutions == 1
+    }
+
+    // Remove clues in balanced random order across all 9 boxes while preserving a unique solution
+    val targetBlanks = blanks.coerceIn(30, 58)
+    val minCluesPerBox = when {
+        targetBlanks >= 55 -> 1
+        targetBlanks >= 48 -> 2
+        else -> 3
+    }
+    val boxClues = IntArray(9) { 9 }
+    val puzzleGrid = solution.toIntArray()
+    val candidateIndices = (0 until 81).shuffled(rng)
+    var removed = 0
+
+    // Pass 1: remove cells while enforcing unique solution and balanced boxes
+    val deferred = mutableListOf<Int>()
+    for (idx in candidateIndices) {
+        if (removed >= targetBlanks) break
+        val b = ((idx / 9) / 3) * 3 + ((idx % 9) / 3)
+        if (boxClues[b] <= minCluesPerBox) {
+            deferred.add(idx)
+            continue
+        }
+        val saved = puzzleGrid[idx]
+        puzzleGrid[idx] = 0
+        if (hasUniqueSolution(puzzleGrid.copyOf())) {
+            boxClues[b]--
+            removed++
+        } else {
+            puzzleGrid[idx] = saved
+        }
+    }
+
+    // Pass 2: if budget/uniqueness left a few cells short of target difficulty, top up cleanly
+    if (removed < targetBlanks) {
+        val fallbackPool = (deferred + candidateIndices.filter { puzzleGrid[it] != 0 }).distinct().shuffled(rng)
+        for (idx in fallbackPool) {
+            if (removed >= targetBlanks) break
+            val b = ((idx / 9) / 3) * 3 + ((idx % 9) / 3)
+            if (boxClues[b] <= 1) continue
+            val saved = puzzleGrid[idx]
+            puzzleGrid[idx] = 0
+            if (hasUniqueSolution(puzzleGrid.copyOf(), nodeBudget = 3500)) {
+                boxClues[b]--
+                removed++
+            } else {
+                puzzleGrid[idx] = saved
+            }
+        }
+    }
+
+    val givenMask = List(81) { idx -> puzzleGrid[idx] != 0 }
     return MiniSudokuPuzzle(
         solution = solution,
-        initialBoard = initialBoard,
+        initialBoard = puzzleGrid.toList(),
         givenMask = givenMask
     )
 }
@@ -194,13 +334,14 @@ fun MiniSudokuCard(
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(SUDOKU_PREFS, Context.MODE_PRIVATE) }
 
-    var difficulty by remember { mutableStateOf(SudokuDifficulty.EASY) }
+    var difficulty by remember { mutableStateOf(SudokuDifficulty.MEDIUM) }
     var puzzle by remember { mutableStateOf(generateSudoku9x9(difficulty.blanks)) }
     var board by remember(puzzle) { mutableStateOf(puzzle.initialBoard) }
     var selectedIdx by remember(puzzle) { mutableIntStateOf(-1) }
     var hintsLeft by remember(puzzle) { mutableIntStateOf(FREE_HINTS_PER_GAME) }
     var elapsedSec by remember(puzzle) { mutableIntStateOf(0) }
     var isSolved by remember(puzzle) { mutableStateOf(false) }
+    var showErrors by remember(puzzle) { mutableStateOf(false) }
     var solvedCount by remember { mutableIntStateOf(prefs.getInt(KEY_SUDOKU_SOLVED_COUNT, 0)) }
     var bestSec by remember { mutableIntStateOf(prefs.getInt(KEY_SUDOKU_BEST_SEC, 0)) }
     var showHintAdDialog by remember { mutableStateOf(false) }
@@ -262,22 +403,43 @@ fun MiniSudokuCard(
         val updated = board.toMutableList()
         updated[selectedIdx] = num
         board = updated
-        if (updated.none { it == 0 } && updated.indices.none { hasConflict(updated, it) }) {
-            isSolved = true
-            solvedCount += 1
-            val newBest = if (bestSec == 0 || elapsedSec < bestSec) elapsedSec else bestSec
-            bestSec = newBest
-            prefs.edit {
-                putInt(KEY_SUDOKU_SOLVED_COUNT, solvedCount)
-                putInt(KEY_SUDOKU_BEST_SEC, newBest)
+        showErrors = false
+        if (updated.none { it == 0 }) {
+            if (updated.indices.none { hasConflict(updated, it) }) {
+                isSolved = true
+                solvedCount += 1
+                val newBest = if (bestSec == 0 || elapsedSec < bestSec) elapsedSec else bestSec
+                bestSec = newBest
+                prefs.edit {
+                    putInt(KEY_SUDOKU_SOLVED_COUNT, solvedCount)
+                    putInt(KEY_SUDOKU_BEST_SEC, newBest)
+                }
+            } else {
+                showErrors = true
+                Toast.makeText(context, "Some digits conflict — review highlighted cells", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    fun onCheckClicked() {
+        if (isSolved) return
+        val hasMistake = board.indices.any { idx ->
+            board[idx] != 0 && !puzzle.givenMask[idx] && (hasConflict(board, idx) || board[idx] != puzzle.solution[idx])
+        }
+        showErrors = !showErrors
+        if (showErrors) {
+            Toast.makeText(
+                context,
+                if (hasMistake) "Highlighted cells need another look" else "Everything filled so far looks correct!",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
     fun revealHintNow() {
         val targetIdx = when {
             selectedIdx in 0..80 && board[selectedIdx] != puzzle.solution[selectedIdx] -> selectedIdx
-            else -> board.indices.firstOrNull { board[it] != puzzle.solution[it] } ?: -1
+            else -> board.indices.filter { board[it] != puzzle.solution[it] }.randomOrNull() ?: -1
         }
         if (targetIdx == -1) return
         selectedIdx = targetIdx
@@ -442,12 +604,7 @@ fun MiniSudokuCard(
                 }
             }
 
-            // 9x9 Sudoku Grid (3x3 sub-boxes)
-            val selRow = if (selectedIdx >= 0) selectedIdx / 9 else -1
-            val selCol = if (selectedIdx >= 0) selectedIdx % 9 else -1
-            val selBox = if (selectedIdx >= 0) (selRow / 3) * 3 + (selCol / 3) else -1
-            val selVal = if (selectedIdx >= 0) board[selectedIdx] else 0
-
+            // 9x9 Sudoku Grid (3x3 sub-boxes) — minimal assists so digits aren't visually given away
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -498,22 +655,18 @@ fun MiniSudokuCard(
                             val value = board[idx]
                             val isGiven = puzzle.givenMask[idx]
                             val isSelected = idx == selectedIdx
-                            val isConflict = hasConflict(board, idx)
-                            val boxId = (r / 3) * 3 + (c / 3)
-                            val isPeer = selectedIdx >= 0 && !isSelected && (r == selRow || c == selCol || boxId == selBox)
-                            val isSameNum = selVal != 0 && value == selVal && !isSelected
+                            val isMarkedWrong = showErrors && value != 0 && !isGiven &&
+                                (hasConflict(board, idx) || value != puzzle.solution[idx])
 
                             val cellBg = when {
                                 isSolved -> Color(0xFFDCFCE7)
-                                isConflict -> Color(0xFFFFE4E6)
+                                isMarkedWrong -> Color(0xFFFFE4E6)
                                 isSelected -> Color(0xFFBAE6FD)
-                                isSameNum -> Color(0xFFEDE9FE)
-                                isPeer -> Color(0xFFF0F7FF)
                                 isGiven -> Color(0xFFF8FAFC)
                                 else -> Color.White
                             }
                             val cellTextColor = when {
-                                isConflict -> Color(0xFFBE123C)
+                                isMarkedWrong -> Color(0xFFBE123C)
                                 isGiven -> Color(0xFF0F172A)
                                 else -> Color(0xFF1D4ED8)
                             }
@@ -611,10 +764,10 @@ fun MiniSudokuCard(
                 }
             }
 
-            // Compact Utility Row: Erase | Hint (Rewarded Ad when 0 left)
+            // Compact Utility Row: Erase | Check | Hint (Rewarded Ad when 0 left)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -622,7 +775,7 @@ fun MiniSudokuCard(
                     color = Color(0xFFFFE4E6),
                     border = BorderStroke(0.8.dp, Color(0xFFFDA4AF)),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.95f)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { applyValue(0) }
@@ -635,14 +788,44 @@ fun MiniSudokuCard(
                             imageVector = Icons.AutoMirrored.Filled.Backspace,
                             contentDescription = "Erase",
                             tint = Color(0xFFBE123C),
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Erase",
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFBE123C)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (showErrors) Color(0xFFE0F2FE) else Color(0xFFF1F5F9),
+                    border = BorderStroke(0.8.dp, if (showErrors) Color(0xFF7DD3FC) else Color(0xFFCBD5E1)),
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onCheckClicked() }
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Check",
+                            tint = if (showErrors) Color(0xFF0369A1) else Color(0xFF475569),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (showErrors) "Hide" else "Check",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (showErrors) Color(0xFF0369A1) else Color(0xFF475569)
                         )
                     }
                 }
@@ -652,7 +835,7 @@ fun MiniSudokuCard(
                     color = Color(0xFFFEF3C7),
                     border = BorderStroke(0.8.dp, Color(0xFFFCD34D)),
                     modifier = Modifier
-                        .weight(1.3f)
+                        .weight(1.25f)
                         .height(30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onHintClicked() }
@@ -665,9 +848,9 @@ fun MiniSudokuCard(
                             imageVector = Icons.Default.Lightbulb,
                             contentDescription = "Hint",
                             tint = Color(0xFFB45309),
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = when {
                                 isProUser -> "Hint (Unlimited)"

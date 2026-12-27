@@ -5,6 +5,8 @@ import android.content.Context
 import android.util.Log
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MyApp : Application() {
 
@@ -82,6 +84,56 @@ class MyApp : Application() {
         }
 
         fun isDatabaseOpen(): Boolean = dbInstance?.isOpen ?: false
+
+        /**
+         * Wipes all local Room database data, user/app preferences (keeping trial start timestamp
+         * and app version tracking), and app cache files. Call on sign-out or account deletion.
+         */
+        suspend fun wipeAllLocalUserData(context: Context) = withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+
+            // 1. Clear all Room tables first so active observers emit empty state, then close & delete DB files
+            try {
+                getDatabase(appContext).clearAllTables()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error clearing Room tables during wipe: ${e.message}")
+            }
+            clearDatabaseInstance()
+            listOf(
+                "app_database",
+                "app_database-wal",
+                "app_database-shm",
+                "app_database-journal"
+            ).forEach { fileName ->
+                try {
+                    val file = appContext.getDatabasePath(fileName)
+                    if (file.exists()) file.delete()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to delete DB file $fileName: ${e.message}")
+                }
+            }
+
+            // 2. Clear user data & cached settings (keep app_access_prefs to prevent trial reset)
+            listOf("SessionPrefs", "meal_prefs", "google_user_profile_prefs").forEach { prefName ->
+                try {
+                    appContext.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+                        .edit()
+                        .clear()
+                        .commit()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to clear preferences $prefName: ${e.message}")
+                }
+            }
+
+            // 3. Clear cache directory
+            try {
+                appContext.cacheDir.deleteRecursively()
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to clear cacheDir during wipe: ${e.message}")
+            }
+
+            Log.d(TAG, "All local user data wiped successfully")
+        }
     }
 
     override fun onCreate() {

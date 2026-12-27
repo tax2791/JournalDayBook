@@ -79,7 +79,8 @@ class MealActivity : ComponentActivity() {
                     composable("summary_table1") {
                         SummaryTable(
                             viewModel = mealViewModel,
-                            onNavigateToAddExp = { navController.navigate("meal_form") }
+                            onNavigateToAddExp = { navController.navigate("meal_form") },
+                            onNavigateRoute = { route -> navController.navigate(route) }
                         )
                     }
 
@@ -105,14 +106,16 @@ class MealActivity : ComponentActivity() {
                         SummaryTable(
                             viewModel = mealViewModel,
                             onNavigateToAddExp = { navController.navigate("meal_form") },
-                            initialReportMode = SummaryReportMode.DATE_LEDGER
+                            initialReportMode = SummaryReportMode.DATE_LEDGER,
+                            onNavigateRoute = { route -> navController.navigate(route) }
                         )
                     }
 
                     composable("combined_reports") {
                         SummaryTable(
                             viewModel = mealViewModel,
-                            onNavigateToAddExp = { navController.navigate("meal_form") }
+                            onNavigateToAddExp = { navController.navigate("meal_form") },
+                            onNavigateRoute = { route -> navController.navigate(route) }
                         )
                     }
 
@@ -135,7 +138,8 @@ class MealActivity : ComponentActivity() {
                     composable("group_expenses") {
                         GroupExpenseScreen(
                             viewModel = mealViewModel,
-                            onNavigateToAddMember = { navController.navigate("member_form_group") }
+                            onNavigateToAddMember = { navController.navigate("member_form_group") },
+                            onNavigateRoute = { route -> navController.navigate(route) }
                         )
                     }
 

@@ -39,10 +39,35 @@ object GoogleUserProfileStore {
     private const val KEY_PRO_PLAN = "proPlan"
     private const val KEY_PRO_PRODUCT_ID = "proProductId"
     private const val KEY_PRO_PRODUCT_TYPE = "proProductType"
+    private const val KEY_PRO_OWNER_UID = "proOwnerUid"
+    private const val KEY_PRO_ORDER_ID = "proOrderId"
+
+    private fun currentFirebaseUid(): String? = FirebaseAuth.getInstance().currentUser?.uid
+
+    fun getCachedProOwnerUid(context: Context): String? =
+        context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+            .getString(KEY_PRO_OWNER_UID, null)
+
+    fun getCachedProOrderId(context: Context): String? =
+        context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+            .getString(KEY_PRO_ORDER_ID, null)
+
+    /** Clears locally cached PRO state immediately if it belongs to a different account or signed-out state. */
+    fun clearLocalProIfOwnerMismatch(context: Context) {
+        val uid = currentFirebaseUid()
+        val prefs = context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+        val cachedOwner = prefs.getString(KEY_PRO_OWNER_UID, null)
+        val cachedPro = prefs.getBoolean("isProVersion", false)
+        if (uid == null || (cachedPro && cachedOwner != uid) || (cachedOwner != null && cachedOwner != uid)) {
+            clearLocalPro(context)
+        }
+    }
 
     private fun isLocalPro(context: Context): Boolean {
-        return context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
-            .getBoolean("isProVersion", false)
+        val uid = currentFirebaseUid() ?: return false
+        val prefs = context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
+        return prefs.getBoolean("isProVersion", false) &&
+            prefs.getString(KEY_PRO_OWNER_UID, null) == uid
     }
 
     private fun mapProductIdToPlan(productId: String?): String = when {
@@ -68,23 +93,30 @@ object GoogleUserProfileStore {
     private fun setLocalPro(
         context: Context,
         isPro: Boolean,
+        ownerUid: String? = currentFirebaseUid(),
         proPlan: String? = null,
         productId: String? = null,
         productType: String? = null,
+        orderId: String? = null,
         unlimitedBackup: Boolean? = null
     ) {
         context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE)
             .edit()
             .apply {
                 putBoolean("isProVersion", isPro)
-                if (isPro) {
+                if (isPro && !ownerUid.isNullOrBlank()) {
+                    putString(KEY_PRO_OWNER_UID, ownerUid)
                     if (!proPlan.isNullOrBlank()) putString(KEY_PRO_PLAN, proPlan)
                     if (!productId.isNullOrBlank()) putString(KEY_PRO_PRODUCT_ID, productId)
                     if (!productType.isNullOrBlank()) putString(KEY_PRO_PRODUCT_TYPE, productType)
+                    if (!orderId.isNullOrBlank()) putString(KEY_PRO_ORDER_ID, orderId)
                 } else {
+                    putBoolean("isProVersion", false)
+                    remove(KEY_PRO_OWNER_UID)
                     remove(KEY_PRO_PLAN)
                     remove(KEY_PRO_PRODUCT_ID)
                     remove(KEY_PRO_PRODUCT_TYPE)
+                    remove(KEY_PRO_ORDER_ID)
                 }
                 if (unlimitedBackup != null) {
                     putBoolean("unlimitedBackup", unlimitedBackup)
@@ -95,7 +127,7 @@ object GoogleUserProfileStore {
 
     /** Clears cached local PRO status and sync timestamps (call on sign-out, delete, or logged-out state). */
     fun clearLocalPro(context: Context) {
-        setLocalPro(context, false, unlimitedBackup = false)
+        setLocalPro(context, isPro = false, ownerUid = null, unlimitedBackup = false)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -113,6 +145,8 @@ object GoogleUserProfileStore {
             return
         }
         val uid = user.uid
+        // Immediately drop any cached PRO status belonging to a previously signed-in Gmail account
+        clearLocalProIfOwnerMismatch(appContext)
         val email = account?.email?.takeIf { it.isNotBlank() }
             ?: user.email?.takeIf { it.isNotBlank() }
             ?: ""
@@ -165,9 +199,11 @@ object GoogleUserProfileStore {
                 setLocalPro(
                     context = appContext,
                     isPro = cloudPro,
+                    ownerUid = uid,
                     proPlan = snapshot.getString("proPlan"),
                     productId = snapshot.getString("proProductId"),
                     productType = snapshot.getString("proProductType"),
+                    orderId = snapshot.getString("proOrderId"),
                     unlimitedBackup = cloudUnlimitedBackup
                 )
                 onProResolved?.invoke(cloudPro)
@@ -193,14 +229,16 @@ object GoogleUserProfileStore {
             return false
         }
         val plan = mapProductIdToPlan(productId)
+        val uid = user.uid
         setLocalPro(
             context = context,
             isPro = true,
+            ownerUid = uid,
             proPlan = plan,
             productId = productId,
-            productType = productType
+            productType = productType,
+            orderId = orderId
         )
-        val uid = user.uid
         val localAccount = GoogleSignIn.getLastSignedInAccount(context)
         val data = hashMapOf<String, Any>(
             "uid" to uid,
@@ -238,9 +276,11 @@ object GoogleUserProfileStore {
             onResult(false)
             return
         }
+        val uid = user.uid
+        clearLocalProIfOwnerMismatch(context)
         FirebaseFirestore.getInstance()
             .collection(USERS_COLLECTION)
-            .document(user.uid)
+            .document(uid)
             .get()
             .addOnSuccessListener { snapshot ->
                 val cloudPro = snapshot.getBoolean("isPro") == true
@@ -248,9 +288,11 @@ object GoogleUserProfileStore {
                 setLocalPro(
                     context = context,
                     isPro = cloudPro,
+                    ownerUid = uid,
                     proPlan = snapshot.getString("proPlan"),
                     productId = snapshot.getString("proProductId"),
                     productType = snapshot.getString("proProductType"),
+                    orderId = snapshot.getString("proOrderId"),
                     unlimitedBackup = cloudUnlimitedBackup
                 )
                 onResult(cloudPro)

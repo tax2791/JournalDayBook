@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,13 +36,6 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.kushal.mealapp.BannerAdView
 import com.kushal.mealapp.GlobalCalculatorOverlay
-import androidx.core.content.edit
-import com.google.android.gms.ads.AdError
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.FullScreenContentCallback
-import com.google.android.gms.ads.LoadAdError
-import com.google.android.gms.ads.rewarded.RewardedAd
-import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.kushal.mealapp.GoogleSignInActivity
 import kotlinx.coroutines.launch
 
@@ -70,115 +62,10 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val allMembers by viewModel.allMembers.collectAsState(initial = emptyList())
-    val allMeals by viewModel.allMeals1.observeAsState(emptyList())
-
-    val personalCount = remember(allMembers) { allMembers.count { it.type == "Personal Account" } }
-    val groupCount = remember(allMembers) { allMembers.count { it.type == "Group Member" } }
-    val personalEntriesCount = remember(allMeals, allMembers) {
-        val personalNames = allMembers.filter { it.type == "Personal Account" }.map { it.name }.toSet()
-        val groupOnlyNames = allMembers.filter { it.type == "Group Member" }.map { it.name }.toSet() - personalNames
-        allMeals.count { it.name !in groupOnlyNames }
-    }
 
     var showProLimitDialog by remember { mutableStateOf(false) }
     val sharedPrefs = remember(context) { context.getSharedPreferences("SessionPrefs", Context.MODE_PRIVATE) }
     val isProUser = sharedPrefs.getBoolean("isProVersion", false)
-    val mealPrefs = remember(context) { context.getSharedPreferences("meal_prefs", Context.MODE_PRIVATE) }
-    var showSudokuOnDashboard by remember {
-        mutableStateOf(mealPrefs.getBoolean("show_dashboard_sudoku", false))
-    }
-
-    // Rewarded Ad gate when a free user enables Sudoku 9×9 from the side drawer
-    var showSudokuUnlockAdDialog by remember { mutableStateOf(false) }
-    var sudokuUnlockAd by remember { mutableStateOf<RewardedAd?>(null) }
-    var isLoadingUnlockAd by remember { mutableStateOf(false) }
-    var unlockAdError by remember { mutableStateOf<String?>(null) }
-
-    fun loadSudokuUnlockAd() {
-        if (isProUser || isLoadingUnlockAd || sudokuUnlockAd != null) return
-        isLoadingUnlockAd = true
-        unlockAdError = null
-        RewardedAd.load(
-            context.applicationContext,
-            rewardedAdUnitId(),
-            AdRequest.Builder().build(),
-            object : RewardedAdLoadCallback() {
-                override fun onAdLoaded(ad: RewardedAd) {
-                    isLoadingUnlockAd = false
-                    unlockAdError = null
-                    sudokuUnlockAd = ad
-                }
-
-                override fun onAdFailedToLoad(error: LoadAdError) {
-                    isLoadingUnlockAd = false
-                    sudokuUnlockAd = null
-                    unlockAdError = "Ad unavailable right now"
-                }
-            }
-        )
-    }
-
-    LaunchedEffect(isProUser, showSudokuOnDashboard) {
-        if (!isProUser && !showSudokuOnDashboard) {
-            loadSudokuUnlockAd()
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { sudokuUnlockAd = null }
-    }
-
-    fun enableSudokuDirectly() {
-        showSudokuOnDashboard = true
-        mealPrefs.edit { putBoolean("show_dashboard_sudoku", true) }
-        scope.launch { drawerState.close() }
-    }
-
-    fun onSudokuToggleRequested(enable: Boolean) {
-        if (!enable) {
-            showSudokuOnDashboard = false
-            mealPrefs.edit { putBoolean("show_dashboard_sudoku", false) }
-        } else if (isProUser) {
-            enableSudokuDirectly()
-        } else {
-            loadSudokuUnlockAd()
-            showSudokuUnlockAdDialog = true
-        }
-    }
-
-    fun showUnlockAdForSudoku() {
-        val activity = context.findHostActivity()
-        val ad = sudokuUnlockAd
-        if (activity == null) {
-            Toast.makeText(context, "Unable to show ad right now", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (ad == null) {
-            loadSudokuUnlockAd()
-            Toast.makeText(context, "Loading ad, please try again in a moment", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() {
-                sudokuUnlockAd = null
-                if (!showSudokuOnDashboard) loadSudokuUnlockAd()
-            }
-
-            override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-                sudokuUnlockAd = null
-                Toast.makeText(context, "Could not display ad", Toast.LENGTH_SHORT).show()
-                loadSudokuUnlockAd()
-            }
-        }
-
-        showSudokuUnlockAdDialog = false
-        sudokuUnlockAd = null
-        ad.show(activity) {
-            enableSudokuDirectly()
-            Toast.makeText(context, "Sudoku 9×9 unlocked! Enjoy 🎉", Toast.LENGTH_SHORT).show()
-        }
-    }
 
     fun onAddMemberClicked() {
         if (!isProUser && allMembers.size >= 10) {
@@ -366,69 +253,6 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
                 )
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = Color(0xFFE9D5FF)
-                )
-
-                // Toggle Switch: Show / Hide Sudoku 9×9 on Expenses Dashboard
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.White.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, CardGlassBorderBrush),
-                    modifier = Modifier
-                        .padding(horizontal = 14.dp, vertical = 2.dp)
-                        .fillMaxWidth()
-                        .clickable {
-                            onSudokuToggleRequested(!showSudokuOnDashboard)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("🧩", fontSize = 18.sp)
-                            Column {
-                                Text(
-                                    text = "Sudoku 9×9",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    color = Color(0xFF0F172A)
-                                )
-                                Text(
-                                    text = if (!showSudokuOnDashboard && !isProUser) {
-                                        "Watch ad to enable"
-                                    } else {
-                                        "Show on dashboard"
-                                    },
-                                    fontSize = 10.5.sp,
-                                    color = Color(0xFF64748B)
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = showSudokuOnDashboard,
-                            onCheckedChange = { enabled ->
-                                onSudokuToggleRequested(enabled)
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF2563EB),
-                                uncheckedThumbColor = Color.White,
-                                uncheckedTrackColor = Color(0xFFCBD5E1)
-                            )
-                        )
-                    }
-                }
-
                 Spacer(modifier = Modifier.weight(1f))
 
                 // Soft Pink-Blue Footer Mode Chip
@@ -607,64 +431,6 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Compact Live Snapshot Strip (Frosted Blush-Blue Glass Card)
-                        item(span = { GridItemSpan(2) }) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color.White.copy(alpha = 0.92f),
-                                border = BorderStroke(1.dp, CardGlassBorderBrush),
-                                shadowElevation = 2.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    DashboardMiniStat(
-                                        label = "Personal",
-                                        value = "$personalCount",
-                                        bg = Color(0xFFE0F2FE),
-                                        fg = Color(0xFF0369A1),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (personalCount > 0) {
-                                                navController.navigate("entity")
-                                            } else {
-                                                navController.navigate("member_form")
-                                            }
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    DashboardMiniStat(
-                                        label = "Group",
-                                        value = "$groupCount",
-                                        bg = Color(0xFFFCE7F3),
-                                        fg = Color(0xFFBE185D),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (groupCount > 0) {
-                                                navController.navigate("entity_group")
-                                            } else {
-                                                navController.navigate("member_form_group")
-                                            }
-                                        }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    DashboardMiniStat(
-                                        label = "Entries",
-                                        value = "$personalEntriesCount",
-                                        bg = Color(0xFFEDE9FE),
-                                        fg = Color(0xFF6D28D9),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { navController.navigate("combined_reports") }
-                                    )
-                                }
-                            }
-                        }
-
                         // ==================== PART 1: PERSONAL EXPENSES ====================
                         item(span = { GridItemSpan(2) }) {
                             Spacer(modifier = Modifier.height(2.dp))
@@ -679,27 +445,6 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                             )
                         }
 
-                        // ==================== PART 2: GROUP EXPENSES ====================
-                        item(span = { GridItemSpan(2) }) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            MenuSectionHeader(
-                                title = "Group Expenses & Split",
-                                subtitle = "Equal split, deposits & transfers • Tap to open",
-                                emoji = "👥",
-                                gradientColors = listOf(Color(0xFFE0F2FE), Color(0xFFF3E8FF)),
-                                borderColors = listOf(Color(0xFF7DD3FC), Color(0xFFD8B4FE)),
-                                titleColor = Color(0xFF0F172A),
-                                onClick = { navController.navigate("group_expenses") }
-                            )
-                        }
-
-                        // ==================== PART 3: SUDOKU 9x9 (TOGGLEABLE FROM SIDE DRAWER) ====================
-                        if (showSudokuOnDashboard) {
-                            item(span = { GridItemSpan(2) }) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                MiniSudokuCard(isProUser = isProUser)
-                            }
-                        }
                     }
                 }
             }
@@ -756,140 +501,7 @@ fun MealScreen(viewModel: MealViewModel, navController: NavHostController) {
                 )
             }
 
-            // Rewarded Ad Confirmation Dialog to enable Sudoku 9×9 (free users only)
-            if (showSudokuUnlockAdDialog) {
-                AlertDialog(
-                    onDismissRequest = { showSudokuUnlockAdDialog = false },
-                    containerColor = Color.White,
-                    shape = RoundedCornerShape(20.dp),
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("🧩 ", fontSize = 20.sp)
-                            Text(
-                                text = "Unlock Sudoku 9×9",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                                color = Color(0xFF0F172A)
-                            )
-                        }
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Watch a short ad to enable Sudoku 9×9 on your dashboard, or upgrade to PRO for instant ad-free access.",
-                                fontSize = 13.sp,
-                                color = Color(0xFF475569)
-                            )
-                            when {
-                                isLoadingUnlockAd -> Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color(0xFF2563EB)
-                                    )
-                                    Text(
-                                        text = "Loading ad…",
-                                        fontSize = 11.5.sp,
-                                        color = Color(0xFF64748B)
-                                    )
-                                }
-                                unlockAdError != null -> Text(
-                                    text = unlockAdError!!,
-                                    fontSize = 11.5.sp,
-                                    color = Color(0xFFBE123C),
-                                    fontWeight = FontWeight.Medium
-                                )
-                                sudokuUnlockAd != null -> Text(
-                                    text = "Tap Watch Ad below.",
-                                    fontSize = 11.5.sp,
-                                    color = Color(0xFF15803D),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = { showUnlockAdForSudoku() },
-                            enabled = sudokuUnlockAd != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isLoadingUnlockAd) "Loading…" else "Watch Ad",
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    },
-                    dismissButton = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(
-                                onClick = {
-                                    showSudokuUnlockAdDialog = false
-                                    context.startActivity(Intent(context, com.kushal.mealapp.ProBillingActivity::class.java))
-                                }
-                            ) {
-                                Text("PRO", fontWeight = FontWeight.Bold, color = Color(0xFF1D4ED8))
-                            }
-                            TextButton(onClick = { showSudokuUnlockAdDialog = false }) {
-                                Text("Cancel", color = Color(0xFF64748B))
-                            }
-                        }
-                    }
-                )
-            }
-
             GlobalCalculatorOverlay()
-        }
-    }
-}
-
-@Composable
-private fun DashboardMiniStat(
-    label: String,
-    value: String,
-    bg: Color,
-    fg: Color,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.16f)),
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = value,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = fg,
-                maxLines = 1
-            )
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = fg.copy(alpha = 0.85f),
-                maxLines = 1
-            )
         }
     }
 }

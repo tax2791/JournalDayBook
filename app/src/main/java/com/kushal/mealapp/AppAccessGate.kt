@@ -3,6 +3,7 @@
 package com.kushal.mealapp
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,7 @@ import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.launch
 
 enum class AppAccessStatus {
     SIGNED_IN,
@@ -126,6 +129,7 @@ fun AppAccessGateScreen(
     onStartTrial: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val firebaseAuth = remember { FirebaseAuth.getInstance() }
     var isSigningIn by remember { mutableStateOf(false) }
 
@@ -150,18 +154,41 @@ fun AppAccessGateScreen(
                     val credential = GoogleAuthProvider.getCredential(idToken, null)
                     firebaseAuth.signInWithCredential(credential)
                         .addOnCompleteListener { authTask ->
-                            isSigningIn = false
                             if (authTask.isSuccessful) {
-                                GoogleUserProfileStore.saveBasicProfile(context, account)
+                                val syncedAccount = GoogleSignIn.getLastSignedInAccount(context) ?: account
+                                GoogleUserProfileStore.saveBasicProfile(context, syncedAccount)
+                                scope.launch {
+                                    val restoreResult = DriveBackupManager.autoRestoreOnSignIn(syncedAccount, context)
+                                    isSigningIn = false
+                                    if (restoreResult is DriveBackupManager.AutoRestoreResult.Restored) {
+                                        Toast.makeText(
+                                            context,
+                                            "Welcome back! Backup restored from Google Drive ✅",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        val intent = Intent(context, HomeActivity::class.java).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Welcome ${syncedAccount.displayName ?: syncedAccount.email ?: ""}!",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        onSignedIn()
+                                    }
+                                }
                             } else {
+                                isSigningIn = false
                                 Log.w("AppAccessGate", "Firebase link failed", authTask.exception)
+                                Toast.makeText(
+                                    context,
+                                    "Welcome ${account.displayName ?: account.email ?: ""}!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                onSignedIn()
                             }
-                            Toast.makeText(
-                                context,
-                                "Welcome ${account.displayName ?: account.email ?: ""}!",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            onSignedIn()
                         }
                 } else {
                     isSigningIn = false
