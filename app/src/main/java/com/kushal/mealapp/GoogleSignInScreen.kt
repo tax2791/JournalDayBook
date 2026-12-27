@@ -43,16 +43,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -144,7 +141,7 @@ fun GoogleSignInScreenContent(
     var isImportingLocal by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var isDeletingAccount by remember { mutableStateOf(false) }
-    var showSignOutConfirmDialog by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Cloud Drive, 1 = Offline Backup
     var showBackupAdDialog by remember { mutableStateOf(false) }
     var backupRewardedAd by remember { mutableStateOf<RewardedAd?>(null) }
     var isLoadingBackupAd by remember { mutableStateOf(false) }
@@ -538,6 +535,60 @@ fun GoogleSignInScreenContent(
                 }
             }
 
+            // Sleek 2-Tab Switcher: Cloud Drive | Offline Backup
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                shadowElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val tabs = listOf(
+                        Triple(0, "Cloud Drive", Icons.Default.CloudUpload),
+                        Triple(1, "Offline Backup", Icons.Default.Storage)
+                    )
+                    tabs.forEach { (index, label, icon) ->
+                        val isSelected = selectedTab == index
+                        Surface(
+                            onClick = { selectedTab = index },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) Color(0xFF1D4ED8) else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) Color.White else Color(0xFF475569),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) Color.White else Color(0xFF475569),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selectedTab == 0) {
             Crossfade(targetState = activeAccount != null, label = "authState") { isSignedIn ->
                 if (!isSignedIn) {
                     // Signed Out Card
@@ -897,150 +948,83 @@ fun GoogleSignInScreenContent(
                 }
             }
 
-            // Offline Mobile Database Export / Import (Always Available)
-            BackupSectionCard(
-                title = "Offline Mobile Backup",
-                subtitle = "Save or restore a local .db file anytime, no sign-in needed.",
-                icon = Icons.Default.Storage,
-                iconTint = Color(0xFF0F766E),
-                iconBg = Color(0xFFCCFBF1)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                            exportDbLauncher.launch("JournalDayBook_Backup_$stamp.db")
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
-                        enabled = !isExportingLocal && !isImportingLocal
-                    ) {
-                        if (isExportingLocal) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                strokeWidth = 1.8.dp,
-                                color = Color.White
-                            )
-                        } else {
-                            Icon(
-                                Icons.Default.FileUpload,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text("Export DB", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { importDbLauncher.launch(arrayOf("*/*")) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFF1D4ED8)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color(0xFFEFF6FF),
-                            contentColor = Color(0xFF1D4ED8)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        enabled = !isExportingLocal && !isImportingLocal
-                    ) {
-                        if (isImportingLocal) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                strokeWidth = 1.8.dp,
-                                color = Color(0xFF1D4ED8)
-                            )
-                        } else {
-                            Icon(
-                                Icons.Default.FileDownload,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text("Import DB", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
-                }
-            }
-
-            // Account & Security Card (Signed-In Only)
-            if (activeAccount != null) {
+            } else {
+                // Offline Mobile Backup Tab (Always Available, No Sign-In Required)
                 BackupSectionCard(
-                    title = "Account & Security",
-                    subtitle = "Sign out or permanently delete your account & backup.",
-                    icon = Icons.Default.Security,
-                    iconTint = Color(0xFFE11D48),
-                    iconBg = Color(0xFFFFE4E6),
-                    borderColor = Color(0xFFFECDD3)
+                    title = "Offline Mobile Backup",
+                    subtitle = "Save or restore a local .db file anytime, no sign-in needed.",
+                    icon = Icons.Default.Storage,
+                    iconTint = Color(0xFF0F766E),
+                    iconBg = Color(0xFFCCFBF1)
                 ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        SignInBenefitItem("Export a copy of your database directly to phone storage")
+                        SignInBenefitItem("Import a saved .db backup anytime without internet")
+                        SignInBenefitItem("Works offline for both trial and signed-in accounts")
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { showSignOutConfirmDialog = true },
+                        Button(
+                            onClick = {
+                                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                exportDbLauncher.launch("JournalDayBook_Backup_$stamp.db")
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(36.dp),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color(0xFFF8FAFC),
-                                contentColor = Color(0xFF334155)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
+                            enabled = !isExportingLocal && !isImportingLocal
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text("Sign Out", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
+                            if (isExportingLocal) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.FileUpload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text("Export DB", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
                         }
 
-                        if (deleteAccount != null) {
-                            OutlinedButton(
-                                onClick = { showDeleteAccountDialog = true },
-                                enabled = !isDeletingAccount && !isBackingUp && !restoring,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(36.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFFFFF1F2),
-                                    contentColor = Color(0xFFDC2626)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
-                            ) {
-                                if (isDeletingAccount) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(13.dp),
-                                        strokeWidth = 1.8.dp,
-                                        color = Color(0xFFDC2626)
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Deleting...", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
-                                } else {
-                                    Icon(
-                                        Icons.Default.DeleteForever,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Delete Account", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
-                                }
+                        OutlinedButton(
+                            onClick = { importDbLauncher.launch(arrayOf("*/*")) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF1D4ED8)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color(0xFFEFF6FF),
+                                contentColor = Color(0xFF1D4ED8)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            enabled = !isExportingLocal && !isImportingLocal
+                        ) {
+                            if (isImportingLocal) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = Color(0xFF1D4ED8)
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.FileDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text("Import DB", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
@@ -1143,55 +1127,6 @@ fun GoogleSignInScreenContent(
                     ) {
                         Text("Cancel", fontSize = 12.sp, color = Color(0xFF64748B))
                     }
-                }
-            }
-        )
-    }
-
-    if (showSignOutConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showSignOutConfirmDialog = false },
-            title = {
-                Text(
-                    "Sign Out?",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = Color(0xFF0F172A)
-                )
-            },
-            text = {
-                Text(
-                    "Are you sure sign out ${userEmail ?: "this Gmail account"}?",
-                    fontSize = 12.5.sp,
-                    color = Color(0xFF475569)
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutConfirmDialog = false
-                        signOut()
-                    },
-                    modifier = Modifier.height(36.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D4ED8))
-                ) {
-                    Text(
-                        "Sign Out",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showSignOutConfirmDialog = false },
-                    modifier = Modifier.height(36.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                ) {
-                    Text("Cancel", fontSize = 12.sp)
                 }
             }
         )

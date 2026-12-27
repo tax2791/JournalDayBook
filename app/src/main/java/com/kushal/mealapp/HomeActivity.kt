@@ -1571,7 +1571,7 @@ fun HomeScreen(
             },
             text = {
                 Text(
-                    "Are you sure want to sign out?",
+                    "Are you sure?",
                     fontSize = 13.sp,
                     color = Color(0xFF475569)
                 )
